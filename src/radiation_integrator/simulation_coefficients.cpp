@@ -570,22 +570,25 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
 
               if (!default_to_free_free)
               {
-                // "Mean" reading of the group values (Athena++ MC table_groups = mean): group k
-                //   covers [E_k, E_{k+1}) and its value is used unchanged across the whole group,
-                //   so there is no interpolation in frequency. Bilinear in (log T, log rho).
+                // Trilinear interpolation in (log nu, log T, log rho)
                 double xi = (log_rho - p_tab->rmin) / p_tab->dlr;
                 double xj = (log_temp - p_tab->tmin) / p_tab->dlt;
                 double xk = (log_freq - p_tab->fmin) / p_tab->dlf;
                 int i = std::min(static_cast<int>(xi), p_tab->num_rho - 2);
                 int j = std::min(static_cast<int>(xj), p_tab->num_temps - 2);
-                int k = std::min(static_cast<int>(xk), p_tab->num_freqs - 1);
+                int k = std::min(static_cast<int>(xk), p_tab->num_freqs - 2);
                 double fi = xi - i;
                 double fj = xj - j;
+                double fk = xk - k;
                 auto interpolate = [&](const Array<double> &tab)
                 {
-                  double c0 = tab(k,j,i) * (1.0 - fi) + tab(k,j,i+1) * fi;
-                  double c1 = tab(k,j+1,i) * (1.0 - fi) + tab(k,j+1,i+1) * fi;
-                  return c0 * (1.0 - fj) + c1 * fj;
+                  double c00 = tab(k,j,i) * (1.0 - fi) + tab(k,j,i+1) * fi;
+                  double c01 = tab(k,j+1,i) * (1.0 - fi) + tab(k,j+1,i+1) * fi;
+                  double c10 = tab(k+1,j,i) * (1.0 - fi) + tab(k+1,j,i+1) * fi;
+                  double c11 = tab(k+1,j+1,i) * (1.0 - fi) + tab(k+1,j+1,i+1) * fi;
+                  double c0 = c00 * (1.0 - fj) + c01 * fj;
+                  double c1 = c10 * (1.0 - fj) + c11 * fj;
+                  return c0 * (1.0 - fk) + c1 * fk;
                 };
                 double alpha_s = 6.652459e-25*n_e_cgs;
                 // Table values were multiplied by rho in the reader, so these are in cm^-1

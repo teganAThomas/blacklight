@@ -129,12 +129,9 @@ double OpacityTableReader::Read(int snapshot)
   double keverg = 1.602176634e-9;
   for(int i=0; i<num_freqs; ++i)
     freq_grid(i) *= keverg;
-  // Group k covers [E_k, E_{k+1}) and its tabulated value is the mean over that group ("mean"
-  // reading). The lower bounds are uniform in log E, and the top group's upper edge continues
-  // that spacing, so the table covers [E_0, E_{N-1} + dlf].
   fmin = std::log10(freq_grid(0));
-  dlf = (std::log10(freq_grid(num_freqs-1)) - fmin) / (num_freqs-1);
-  fmax = std::log10(freq_grid(num_freqs-1)) + dlf;
+  fmax = std::log10(freq_grid(num_freqs-1));
+  dlf = (fmax-fmin)/(num_freqs-1);
 
   // temperature grid (keV)
   for(int i=0; i<num_temps; ++i){
@@ -158,7 +155,7 @@ double OpacityTableReader::Read(int snapshot)
   dlr = (rmax-rmin)/(num_rho-1);
 
 
-  std::cout<<"Opacity table frequency range from "<<freq_grid(0)/Physics::h<<" to "<<std::pow(10.0,fmax)/Physics::h<< " Hz (group upper edge) with "<<num_freqs<<" groups in total."<<std::endl;
+  std::cout<<"Opacity table frequency range from "<<freq_grid(0)/Physics::h<<" to "<<freq_grid(num_freqs-1)/Physics::h<< " Hz with "<<num_freqs<<" frequencies in total."<<std::endl;
   std::cout<<"Opacity table temperature range from "<<temp_grid(0)<<" to "<<temp_grid(num_temps-1)<<" K with "<<num_temps<<" temperatures in total."<<std::endl;
   std::cout<<"Opacity table density range from "<<rho_grid(0)<<" to "<<rho_grid(num_rho-1)<<" g/cm^3 with "<<num_rho<<" densities in total."<<std::endl;
 
