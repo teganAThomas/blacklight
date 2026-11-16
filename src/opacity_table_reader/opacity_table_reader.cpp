@@ -5,7 +5,8 @@
 #include <cctype>     // tolower
 #include <cmath>      // abs, pow
 #include <cstdint>    // int32_t
-#include <cstdio>     // snprintf
+#include <cstdio>     // snprintf, fopen, fgetc, fgets, ungetc
+#include <cstdlib>    // atof
 #include <cstring>    // strncmp, strtok
 #include <fstream>    // ifstream
 #include <ios>        // ios_base, streamoff
@@ -43,6 +44,9 @@ OpacityTableReader::OpacityTableReader(const InputReader *p_input_reader_)
     opacity_file = p_input_reader->opacity_file.value();
     ne_ni = p_input_reader->plasma_ne_ni.value();
     mu = p_input_reader->plasma_mu.value();
+    nfree_file = p_input_reader->opacity_nfree_file.value_or("");
+    if (nfree_file == "none")
+      nfree_file = "";
   }
 
 }
@@ -65,6 +69,7 @@ OpacityTableReader::~OpacityTableReader()
     ross_tab.Deallocate();
     plan_tab.Deallocate();
   }
+  nfree_tab.Deallocate();
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -124,9 +129,12 @@ double OpacityTableReader::Read(int snapshot)
   double keverg = 1.602176634e-9;
   for(int i=0; i<num_freqs; ++i)
     freq_grid(i) *= keverg;
+  // Group k covers [E_k, E_{k+1}) and its tabulated value is the mean over that group ("mean"
+  // reading). The lower bounds are uniform in log E, and the top group's upper edge continues
+  // that spacing, so the table covers [E_0, E_{N-1} + dlf].
   fmin = std::log10(freq_grid(0));
-  fmax = std::log10(freq_grid(num_freqs-1));
-  dlf = (fmax-fmin)/(num_freqs-1);
+  dlf = (std::log10(freq_grid(num_freqs-1)) - fmin) / (num_freqs-1);
+  fmax = std::log10(freq_grid(num_freqs-1)) + dlf;
 
   // temperature grid (keV)
   for(int i=0; i<num_temps; ++i){
@@ -150,7 +158,7 @@ double OpacityTableReader::Read(int snapshot)
   dlr = (rmax-rmin)/(num_rho-1);
 
 
-  std::cout<<"Opacity table frequency range from "<<freq_grid(0)/Physics::h<<" to "<<freq_grid(num_freqs-1)/Physics::h<< " Hz with "<<num_freqs<<" frequencies in total."<<std::endl;
+  std::cout<<"Opacity table frequency range from "<<freq_grid(0)/Physics::h<<" to "<<std::pow(10.0,fmax)/Physics::h<< " Hz (group upper edge) with "<<num_freqs<<" groups in total."<<std::endl;
   std::cout<<"Opacity table temperature range from "<<temp_grid(0)<<" to "<<temp_grid(num_temps-1)<<" K with "<<num_temps<<" temperatures in total."<<std::endl;
   std::cout<<"Opacity table density range from "<<rho_grid(0)<<" to "<<rho_grid(num_rho-1)<<" g/cm^3 with "<<num_rho<<" densities in total."<<std::endl;
 
@@ -191,6 +199,20 @@ double OpacityTableReader::Read(int snapshot)
       }
     }
   }
+
+  // ross absorption only for each frequency group
+  for(int k=0; k<num_freqs; ++k) {
+    for(int j=0; j<num_temps; ++j) {
+      for(int i=0; i<num_rho; ++i) {
+        fscanf(opac_file,"%lf",&(ross_tab(k,j,i)));
+        ross_tab(k,j,i) *= rho_grid(i);
+      }
+    }
+  }
+  // Free electrons per atom, checked against the table's (T, rho) grid before it is resampled
+  if (!nfree_file.empty())
+    ReadNFree();
+
   //std::ofstream kTFile;
   //kTFile.open("./opacityTableOverwritten.csv", std::ios_base::app);
   //kTFile<<"table value"<<","<<"free-free value"<<","<<"ratio"<<","<<"frequency(Hz)"<<","<<"temperature(K)"<<","<<"density(g/cm3)"<<std::endl;
@@ -210,12 +232,14 @@ double OpacityTableReader::Read(int snapshot)
           double gaunt_factor = 1.0; //approximate it as this because shouldn't impact too much
           double nu = freq_grid(k) / Physics::h;
           
-          double n_e = ne_ni*rho_grid(i) / (mu * Physics::m_p);
+          double n_e = have_nfree ? rho_grid(i) * nfree_tab(j,i) / (abar * Physics::m_u)
+              : ne_ni*rho_grid(i) / (mu * Physics::m_p);
           double n_i = rho_grid(i) / (mu * Physics::m_p);
           //note that I hardcoded in the 0.5 mean molecular weight here
           double coefficient = partA*partB*n_e*n_i*(1.0 - std::exp(-Physics::h*nu/ (Physics::k_b * temp_grid(j))))*gaunt_factor/(nu*nu*nu);
           //kTFile<<plan_tab(k,j,i)<<","<<coefficient<<","<<plan_tab(k,j,i)/coefficient<< ","<<nu<<","<<temp_grid(j)<<","<<rho_grid(i)<<std::endl;
           plan_tab(k,j,i) = coefficient;
+          ross_tab(k,j,i) = coefficient;
         }
       }/*else{
         //manually check if the tables always deviated from free free or if it's a new thing
@@ -265,6 +289,12 @@ void OpacityTableReader::InterpolateToUniformTLog(){
   Array<double> ross_tab_holder;
   ross_tab_holder.Allocate(num_freqs,num_temps,num_rho);
   ross_tab_holder.CopyFrom(ross_tab,0,0,ross_tab.GetNumBytes()/sizeof(double));
+  Array<double> nfree_tab_holder;
+  if (have_nfree)
+  {
+    nfree_tab_holder.Allocate(num_temps,num_rho);
+    nfree_tab_holder.CopyFrom(nfree_tab,0,0,nfree_tab.GetNumBytes()/sizeof(double));
+  }
   int temp_indices[num_temps];
   int num_found = 0;
 
@@ -315,9 +345,154 @@ void OpacityTableReader::InterpolateToUniformTLog(){
         }
       }
     }
+
+    // same resampling for the free electrons per atom
+    if (have_nfree)
+    {
+      double t_low = temp_grid_holder(temp_indices[i]);
+      double t_high = temp_grid_holder(temp_indices[i]+1);
+      double frac = (temp_grid(i) - t_low) / (t_high - t_low);
+      for (int r = 0; r < num_rho; ++r)
+        nfree_tab(i,r) = nfree_tab_holder(temp_indices[i],r) * (1.0 - frac)
+            + nfree_tab_holder(temp_indices[i]+1,r) * frac;
+    }
   }
 
   temp_grid_holder.Deallocate();
   plan_tab_holder.Deallocate();
   ross_tab_holder.Deallocate();
+  nfree_tab_holder.Deallocate();
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Free-electron file reader
+// Notes:
+//   Reads the free electrons per atom written by tops_regrid.py (_nfree.txt) and checks that its
+//       grid is the opacity table's. Must be called before InterpolateToUniformTLog().
+//   Format: comment lines starting with '#', one of which holds "Abar = <value>"; then nT, nrho;
+//       nT temperatures (keV); nrho densities (g/cm^3); nT rows of nrho values of N_free.
+//   Adapted from OpacityTable::ReadNFree() in athena/src/monte_carlo/opacity_table.cpp.
+void OpacityTableReader::ReadNFree()
+{
+  FILE *file = std::fopen(nfree_file.c_str(), "r");
+  if (file == nullptr)
+  {
+    std::ostringstream msg;
+    msg << "Could not open opacity_nfree_file " << nfree_file << ".";
+    throw BlacklightException(msg.str().c_str());
+  }
+
+  // Header comments; the line with "Abar =" carries the mean atomic weight
+  abar = 0.0;
+  char line[1024];
+  int ch;
+  while ((ch = std::fgetc(file)) == '#')
+  {
+    if (std::fgets(line, sizeof(line), file) == nullptr)
+      break;
+    const char *pos = std::strstr(line, "Abar =");
+    if (pos != nullptr)
+      abar = std::atof(pos + 6);
+  }
+  if (ch != EOF)
+    std::ungetc(ch, file);
+  if (abar <= 0.0)
+  {
+    std::fclose(file);
+    std::ostringstream msg;
+    msg << nfree_file << ": no \"# Abar = <value>\" line in the header.";
+    throw BlacklightException(msg.str().c_str());
+  }
+
+  // Grid sizes, which must be the opacity table's
+  int nt = 0, nr = 0, num_read = 0;
+  num_read += std::fscanf(file, "%d", &nt);
+  num_read += std::fscanf(file, "%d", &nr);
+  if (num_read != 2 or nt != num_temps or nr != num_rho)
+  {
+    std::fclose(file);
+    std::ostringstream msg;
+    msg << nfree_file << ": " << nt << " temperatures and " << nr << " densities; the opacity "
+        << "table has " << num_temps << " and " << num_rho << ".";
+    throw BlacklightException(msg.str().c_str());
+  }
+
+  // Grids, which must match the opacity table's to the file's 5 digits
+  const double keverg = 1.602176634e-9;
+  for (int j = 0; j < num_temps; ++j)
+  {
+    double t_kev = 0.0;
+    num_read += std::fscanf(file, "%lf", &t_kev);
+    double t_k = t_kev * keverg / Physics::k_b;
+    if (std::abs(t_k / temp_grid(j) - 1.0) > 1.0e-3)
+    {
+      std::fclose(file);
+      std::ostringstream msg;
+      msg << nfree_file << ": temperature " << j << " is " << t_k << " K; the opacity table's is "
+          << temp_grid(j) << " K.";
+      throw BlacklightException(msg.str().c_str());
+    }
+  }
+  for (int i = 0; i < num_rho; ++i)
+  {
+    double r = 0.0;
+    num_read += std::fscanf(file, "%lf", &r);
+    if (std::abs(r / rho_grid(i) - 1.0) > 1.0e-3)
+    {
+      std::fclose(file);
+      std::ostringstream msg;
+      msg << nfree_file << ": density " << i << " is " << r << " g/cm^3; the opacity table's is "
+          << rho_grid(i) << " g/cm^3.";
+      throw BlacklightException(msg.str().c_str());
+    }
+  }
+
+  // Values
+  nfree_tab.Deallocate();
+  nfree_tab.Allocate(num_temps, num_rho);
+  double nfree_min = 1.0e99;
+  double nfree_max = 0.0;
+  for (int j = 0; j < num_temps; ++j)
+    for (int i = 0; i < num_rho; ++i)
+    {
+      num_read += std::fscanf(file, "%lf", &nfree_tab(j,i));
+      nfree_min = std::min(nfree_min, nfree_tab(j,i));
+      nfree_max = std::max(nfree_max, nfree_tab(j,i));
+    }
+  std::fclose(file);
+  if (num_read != 2 + num_temps + num_rho + num_temps * num_rho)
+  {
+    std::ostringstream msg;
+    msg << nfree_file << ": read " << num_read << " values, expected "
+        << 2 + num_temps + num_rho + num_temps * num_rho << ".";
+    throw BlacklightException(msg.str().c_str());
+  }
+  have_nfree = true;
+  std::cout << "Free electrons per atom from " << nfree_file << ": Abar = " << abar << ", N_free "
+      << nfree_min << " to " << nfree_max << "; sets the electron density." << std::endl;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Electron density from the free-electron table
+// Inputs:
+//   temp: electron temperature in K
+//   rho: mass density in g/cm^3
+// Outputs:
+//   returned value: n_e = rho N_free / (Abar m_u) in cm^-3
+// Notes:
+//   Bilinear in (log T, log rho) on the resampled uniform grid. Off the grid the weights are clamped
+//       to its edge, as in the Athena++ MC (OpacityTable::NFree()).
+double OpacityTableReader::ElectronDensity(double temp, double rho) const
+{
+  double xi = (std::log10(rho) - rmin) / dlr;
+  double xj = (std::log10(temp) - tmin) / dlt;
+  int i = std::min(std::max(static_cast<int>(std::floor(xi)), 0), num_rho - 2);
+  int j = std::min(std::max(static_cast<int>(std::floor(xj)), 0), num_temps - 2);
+  double fi = std::min(std::max(xi - i, 0.0), 1.0);
+  double fj = std::min(std::max(xj - j, 0.0), 1.0);
+  double n_free = (1.0 - fj) * ((1.0 - fi) * nfree_tab(j,i) + fi * nfree_tab(j,i+1))
+      + fj * ((1.0 - fi) * nfree_tab(j+1,i) + fi * nfree_tab(j+1,i+1));
+  return rho * n_free / (abar * Physics::m_u);
 }

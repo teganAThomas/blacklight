@@ -744,7 +744,6 @@ void OutputWriter::WriteNpz()
   char *buffer = reinterpret_cast<char *>(end_of_directory_buffer);
   std::streamsize length = static_cast<std::streamsize>(end_of_directory_length);
   p_output_stream->write(buffer, length);
-  std::cout<<"before freeing buffers"<<std::endl;
   // Free memory
   for (int n = 0; n < num_arrays; n++)
   {

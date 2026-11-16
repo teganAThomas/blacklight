@@ -4,7 +4,7 @@ num_threads = 12           # number of threads to use in parallel
 
 # Output parameters
 output_format = npz                            # format of output file (npz, npy, raw)
-output_file   = /PellaShared/kcu8rf/blacklight/output/example_table_opac_none.npz  # file to be (over)written with output data
+output_file   = /PellaShared/kcu8rf/blacklight/output/example_table_opac_wscatne.npz  # file to be (over)written with output data
 output_camera = false                          # flag for saving camera details
 
 # Checkpoint parameters
@@ -29,14 +29,15 @@ simulation_r_rg         = 1.0e-11             # flag indicating r_g/simulation r
 simulation_interp       = false             # flag indicating interpolation should be used
 simulation_block_interp = false            # flag indicating interpolation should cross blocks  
 simulation_hd_only = true
-simulation_mc_temp = true
+simulation_mc_temp = false
 simulation_athenak_vars = false
 
 #opacity table parameters
 opacity_table = true
 opacity_file = /PellaShared/swd8g/tegan/tops_rossabs.txt
+opacity_nfree_file = /PellaShared/swd8g/tegan/tops_rossabs_nfree.txt
 
-mc_input = false
+mc_input = true
 mc_file = /PellaShared/kcu8rf/blacklight/data/sp_ring_opac/isoth.out3.00000.athdf
 mc_freq_file = /PellaShared/kcu8rf/blacklight/data/sp_ring_opac/sourceterm_frequencies.txt
 compton = false
@@ -106,7 +107,7 @@ slow_light_on = false  # flag indicating slow light should be used
 adaptive_max_level = 0  # maximum number of adaptive levels beyond root
 
 # Plasma parameters
-plasma_mu         = 1.007         # molecular weight of fluid in proton masses
+plasma_mu         = 0.5991         # molecular weight of fluid in proton masses
 plasma_ne_ni      = 1.0         # electrons per ion
 plasma_model      = one_temp  # thermal electron temperature model (ti_te_beta, code_kappa)
 plasma_use_p      = true        # flag indicating total p (rather than u) should match simulation

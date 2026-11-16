@@ -148,13 +148,8 @@ double MCReader::Read(int snapshot)
   double time_start = omp_get_wtime();
 
   int num_read = 1;
-  std::printf("before read freq file");
   ReadFreqFile();
   dlf = std::log10(freq_grid(1))-std::log10(freq_grid(0));
-  std::cout<<"finished reading freq file "<<std::endl;
-
-  std::printf("full read frequency file time: %f ",omp_get_wtime()-time_start);
-  double time_counter = omp_get_wtime();
   // Open input file
 
   data_stream =
@@ -179,8 +174,6 @@ double MCReader::Read(int snapshot)
         ReadHDF5Superblock();
         root_data_segment_address = ReadHDF5Heap(root_name_heap_address);
         ReadHDF5RootObjectHeader();
-        std::printf("read header: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
 
         ReadHDF5IntArray("Levels", levels);
 
@@ -201,9 +194,6 @@ double MCReader::Read(int snapshot)
           ReadHDF5DoubleArray("x3v", x3v);
         }
 
-
-        std::printf("read coordinate time: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
         //Update radial boundaries and check all of the boundaries match
         for(int j=0;j<x1f.n1;j++){
           for(int i=0;i<x1f.n2;i++){
@@ -238,11 +228,6 @@ double MCReader::Read(int snapshot)
             }
           }
         }
-
-
-        std::printf("set true scale and compare: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
-        std::cout<<"finished coord check "<<std::endl;
     }
 
     Array<float> *scattering;
@@ -283,9 +268,6 @@ double MCReader::Read(int snapshot)
         scattering_error[0].Allocate(n5,n4,n3,n2,n1);
       }
 
-        std::printf("allocate arrays time: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
-        std::cout<<"finish allocat "<<std::endl;
       //Array<float> source_terms(scattering_source_terms[0]);
       Array<float> shallow_scatter(scattering[0]);
       Array<float> shallow_first_deriv(scattering_first_derivs[0]);
@@ -294,32 +276,20 @@ double MCReader::Read(int snapshot)
       Array<float> shallow_scatter_error(scattering_error[0]);
       //TEGAN: i'm not sure if i have to do this sort of copying, but just doing it for now
       //come back later to check
-      std::cout<<"before reading float"<<std::endl;
       try{
         ReadHDF5FloatArray("mcscat",shallow_scatter);
       }catch (BlacklightException e){
         std::printf("Attempting to read MC scattering as double precision.\n");
         ReadHDF5DoubleArray("mcscat",shallow_scatter);
       }
-      std::cout<<"finished reading float"<<std::endl;
 
-        std::printf("read mc scattering: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
       if(compton){
         Gradient(shallow_first_deriv, shallow_scatter, ln_freq_grid);
         Gradient(shallow_second_deriv, shallow_first_deriv, ln_freq_grid);
       }
 
-        std::printf("compute gradient time: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
-        std::cout<<"before calc source"<<std::endl;
       CalculateSourceTerm(shallow_source_terms, shallow_scatter, shallow_first_deriv, shallow_second_deriv,shallow_scatter_error);
-      std::cout<<"after calc source"<<std::endl;
-
-        std::printf("calc source term time: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
-    std::cout<<"finsiehd calc source term"<<std::endl;
-
+      
     // Close input file
     data_stream.close();
 
@@ -360,7 +330,6 @@ void MCReader::ReadFreqFile()
     msg << "FATAL ERROR: Could not open " << mc_freq_file_name << "." << std::endl;
     throw BlacklightException(msg.str().c_str());
   }
-  std::printf("reading freq file! \n");
 
   fscanf(mc_freq_file,"%d",&(num_freqs));
 
@@ -373,7 +342,6 @@ void MCReader::ReadFreqFile()
   for(int i=0; i<num_freqs; ++i){
     fscanf(mc_freq_file,"%d",&(trash));
     fscanf(mc_freq_file,"%lf",&(freq_grid(i)));
-    //std::cout<<freq_grid(i)<<std::endl;
     fscanf(mc_freq_file,"%lf",&(trash));
     fscanf(mc_freq_file,"%lf",&(trash));
     ln_freq_grid(i) = std::log(freq_grid(i));

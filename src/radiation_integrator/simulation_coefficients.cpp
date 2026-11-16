@@ -421,6 +421,14 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
 
         //after all tetrad stuffn: 9147 m:1023 rho_cgs: 4.830e-02 uu1_sim: 3.062e-01 pgas_cgs: 4.015e+12 T: 1.007e+06 mu*mp/kB: 1.211e-08 pgas: 4.015e+16 rho: 4.830e+02 
         //after all tetrad stuffn: 9148 m:1023 rho_cgs: 4.830e-02 uu1_sim: 3.062e-01 pgas_cgs: 4.015e+12 T: 1.007e+06 mu*mp/kB: 1.211e-08 pgas: 4.015e+16 rho: 4.830e+02 
+        // Electron density from the opacity table's free electrons per atom (Athena++ MC
+        //   table_ne = true): n_e = rho N_free(T_e, rho) / (Abar m_u), clamped to the table's edge
+        //   off its grid. The ion density stays that of the fully ionized mixture.
+        if (opacity_table and p_opacity_table_reader->have_nfree and rho_cgs > 0.0
+            and kb_tt_e_cgs > 0.0 and std::isfinite(kb_tt_e_cgs)){
+              n_e_cgs = p_opacity_table_reader->ElectronDensity(kb_tt_e_cgs / Physics::k_b, rho_cgs);
+            }
+
         // Skip coupling based on cell values
         if ((cut_rho_min >= 0.0 and rho_cgs < cut_rho_min)
             or (cut_rho_max >= 0.0 and rho_cgs > cut_rho_max)
@@ -553,7 +561,7 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
               const OpacityTableReader *p_tab = p_opacity_table_reader;
               double log_freq = std::log10(nu_cgs * Physics::h);
               double log_temp = std::log10(kb_tt_e_cgs / Physics::k_b);
-              double log_rho = std::log10(rho_cgs);
+              double log_rho = std::log10(rho_cgs);  
 
               if (log_freq < p_tab->fmin or log_freq > p_tab->fmax
                   or log_temp < p_tab->tmin or log_temp > p_tab->tmax
@@ -562,25 +570,22 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
 
               if (!default_to_free_free)
               {
-                // Trilinear interpolation in (log nu, log T, log rho)
+                // "Mean" reading of the group values (Athena++ MC table_groups = mean): group k
+                //   covers [E_k, E_{k+1}) and its value is used unchanged across the whole group,
+                //   so there is no interpolation in frequency. Bilinear in (log T, log rho).
                 double xi = (log_rho - p_tab->rmin) / p_tab->dlr;
                 double xj = (log_temp - p_tab->tmin) / p_tab->dlt;
                 double xk = (log_freq - p_tab->fmin) / p_tab->dlf;
                 int i = std::min(static_cast<int>(xi), p_tab->num_rho - 2);
                 int j = std::min(static_cast<int>(xj), p_tab->num_temps - 2);
-                int k = std::min(static_cast<int>(xk), p_tab->num_freqs - 2);
+                int k = std::min(static_cast<int>(xk), p_tab->num_freqs - 1);
                 double fi = xi - i;
                 double fj = xj - j;
-                double fk = xk - k;
                 auto interpolate = [&](const Array<double> &tab)
                 {
-                  double c00 = tab(k,j,i) * (1.0 - fi) + tab(k,j,i+1) * fi;
-                  double c01 = tab(k,j+1,i) * (1.0 - fi) + tab(k,j+1,i+1) * fi;
-                  double c10 = tab(k+1,j,i) * (1.0 - fi) + tab(k+1,j,i+1) * fi;
-                  double c11 = tab(k+1,j+1,i) * (1.0 - fi) + tab(k+1,j+1,i+1) * fi;
-                  double c0 = c00 * (1.0 - fj) + c01 * fj;
-                  double c1 = c10 * (1.0 - fj) + c11 * fj;
-                  return c0 * (1.0 - fk) + c1 * fk;
+                  double c0 = tab(k,j,i) * (1.0 - fi) + tab(k,j,i+1) * fi;
+                  double c1 = tab(k,j+1,i) * (1.0 - fi) + tab(k,j+1,i+1) * fi;
+                  return c0 * (1.0 - fj) + c1 * fj;
                 };
                 double alpha_s = 6.652459e-25*n_e_cgs;
                 // Table values were multiplied by rho in the reader, so these are in cm^-1
@@ -691,15 +696,7 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
             //NOTE THAT IF THE VALUE NATURALLY OCCURS IN YOUR DOMAIN AND ISN'T 0 THIS COULD BE PROBLEMATIC
             if(rho_cgs!=fallback_rho){
               double x = Physics::h*nu_cgs/(Physics::m_e*Physics::c*Physics::c);
-              if(opacity_table){
-                if(compton){
-                  alpha_i_low[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs*(1.-2.0*x);
-                  alpha_i_high[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs*(1.-2.0*x);
-                }else{
-                  alpha_i_low[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs;
-                  alpha_i_high[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs;
-                }
-              }else{
+              if(!opacity_table){
                 if(compton){
                   alpha_i[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs*(1.-2.0*x);
                 }else{
@@ -708,6 +705,10 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
               }
               //scattering already has the nu_cgs^-2 factored in 
               j_i[adaptive_level](l,m,n) += scattering;
+              if(opacity_table){
+                j_i_low[adaptive_level](l,m,n) += scattering;
+                j_i_high[adaptive_level](l,m,n) += scattering;
+              }
               if(mc_error) scat_err[adaptive_level](l,m,n) += scattering_error;
             }
 

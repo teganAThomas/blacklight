@@ -21,6 +21,7 @@ namespace Physics
   constexpr double h = 6.62607015e-27;
   constexpr double k_b = 1.380649e-16;
   constexpr double m_p = 1.67262192369e-24;
+  constexpr double m_u = 1.66053906660e-24;
   constexpr double m_e = 9.1093837015e-28;
   constexpr double e = 4.80320425e-10;
   constexpr double gg_msun = 1.32712440018e26;

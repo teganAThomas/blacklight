@@ -66,6 +66,7 @@ struct InputReader
   //Data - opacity table parameters
   std::optional<bool> opacity_table;
   std::optional<std::string> opacity_file;
+  std::optional<std::string> opacity_nfree_file;
 
   //Data - MC file parameters
   std::optional<bool> mc_input;

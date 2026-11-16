@@ -225,6 +225,8 @@ void InputReader::AssignInputVal(std::string key,std::string val){
       opacity_table = ReadBool(val);
     else if (key == "opacity_file")
       opacity_file = val;
+    else if (key == "opacity_nfree_file")
+      opacity_nfree_file = val;
     
     //Store MC file parameters
     else if(key == "mc_input")
