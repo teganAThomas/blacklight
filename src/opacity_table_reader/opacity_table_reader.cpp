@@ -198,11 +198,16 @@ double OpacityTableReader::Read(int snapshot)
   }
 
   // ross absorption only for each frequency group
-  for(int k=0; k<num_freqs; ++k) {
-    for(int j=0; j<num_temps; ++j) {
-      for(int i=0; i<num_rho; ++i) {
-        fscanf(opac_file,"%lf",&(ross_tab(k,j,i)));
-        ross_tab(k,j,i) *= rho_grid(i);
+  if(feof(opac_file)){
+    std::cout<<"No ross absorption only table found in opacity file. Using ross mean table instead."<<std::endl;
+  }else{
+    std::cout<<"Found ross absorption only table in opacity file. Using that instead of ross mean table."<<std::endl;
+    for(int k=0; k<num_freqs; ++k) {
+      for(int j=0; j<num_temps; ++j) {
+        for(int i=0; i<num_rho; ++i) {
+          fscanf(opac_file,"%lf",&(ross_tab(k,j,i)));
+          ross_tab(k,j,i) *= rho_grid(i);
+        }
       }
     }
   }

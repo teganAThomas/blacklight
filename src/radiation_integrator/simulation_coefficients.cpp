@@ -593,6 +593,7 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
                 double alpha_s = 6.652459e-25*n_e_cgs;
                 // Table values were multiplied by rho in the reader, so these are in cm^-1
                 double alpha_p = interpolate(p_tab->plan_tab);  // Planck mean, absorption only
+                //need to have flag about if it's ross_tab or rossabs_tab in order to determine if I should then add scattering opacity back in later
                 double alpha_r = interpolate(p_tab->ross_tab);  // Rosseland mean, without scattering
 
                 // Solve two-band split with fixed w (Shane's two_band(), 'w' closure) using the
@@ -612,6 +613,9 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
                   // than fall back to a different w
                   if (alpha_l < 0.0)
                   {
+                    std::printf("Warning: two-band split failed for cell m=%d n=%d l=%d, "
+                        "alpha_r=%.5e alpha_p=%.5e w0=%.5e\n", m, n, l, alpha_r, alpha_p,
+                        opacity_w0);
                     alpha_l = 0.0;
                     alpha_h = alpha_p / w0;
                   }
@@ -711,6 +715,8 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
               if(opacity_table){
                 j_i_low[adaptive_level](l,m,n) += scattering;
                 j_i_high[adaptive_level](l,m,n) += scattering;
+                alpha_i_low[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs;
+                alpha_i_high[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs;
               }
               if(mc_error) scat_err[adaptive_level](l,m,n) += scattering_error;
             }
