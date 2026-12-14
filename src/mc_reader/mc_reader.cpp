@@ -177,7 +177,6 @@ double MCReader::Read(int snapshot)
               throw BlacklightException("Could not open file for reading.");
         
         ReadHDF5Superblock();
-        root_data_segment_address = ReadHDF5Heap(root_name_heap_address);
         ReadHDF5RootObjectHeader();
         std::printf("read header: %f ",omp_get_wtime()-time_counter);
         time_counter = omp_get_wtime();
