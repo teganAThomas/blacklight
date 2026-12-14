@@ -172,7 +172,6 @@ double MCReader::Read(int snapshot)
               throw BlacklightException("Could not open file for reading.");
 
         ReadHDF5Superblock();
-        root_data_segment_address = ReadHDF5Heap(root_name_heap_address);
         ReadHDF5RootObjectHeader();
 
         ReadHDF5IntArray("Levels", levels);

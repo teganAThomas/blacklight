@@ -252,7 +252,6 @@ double SimulationReader::Read(int snapshot)
           or simulation_format == SimulationFormat::iharm3d)
       {
         ReadHDF5Superblock();
-        root_data_segment_address = ReadHDF5Heap(root_name_heap_address);
         ReadHDF5RootObjectHeader();
       }
       else if (simulation_format == SimulationFormat::athenak)
@@ -346,7 +345,6 @@ double SimulationReader::Read(int snapshot)
         or simulation_format == SimulationFormat::iharm3d)
     {
       ReadHDF5Superblock();
-      root_data_segment_address = ReadHDF5Heap(root_name_heap_address);
       ReadHDF5RootObjectHeader();
     }
     else if (simulation_format == SimulationFormat::athenak)

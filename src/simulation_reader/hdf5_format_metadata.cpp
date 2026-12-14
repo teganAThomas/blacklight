@@ -3,8 +3,10 @@
 // C++ headers
 #include <cstring>  // memcpy, size_t
 #include <fstream>  // ifstream
-#include <ios>      // streamoff
+#include <ios>      // streamoff, streamsize
 #include <string>   // getline, string
+#include <utility>  // pair
+#include <vector>   // vector
 
 // Blacklight headers
 #include "simulation_reader.hpp"
@@ -12,147 +14,165 @@
 
 //--------------------------------------------------------------------------------------------------
 
-// Function to locate HDF5 header address for dataset with given name
+// Function to locate HDF5 header address for dataset with given path
 // Inputs:
 //   name: null-terminated name of dataset, possibly including intermediate slashes, excluding
 //       leading slash
-//   btree_address: address of B-tree node containing dataset
-//   data_segment_address: address of data segment in local name heap of B-tree
 // Outputs:
 //   returned value: address within file of header
 // Notes:
+//   Assumes root_object_header_address set, and root group information set by
+//       ReadHDF5RootObjectHeader().
 //   Changes stream pointer.
-//   Must have B-tree version 1.
-//   Must have symbol table entry cache type 0 or 1.
-//   Must have size of offsets 8.
-//   Must be run on little-endian machine.
-unsigned long int SimulationReader::ReadHDF5DatasetHeaderAddress(const char *name,
-    unsigned long int btree_address, unsigned long int data_segment_address)
+unsigned long int SimulationReader::ReadHDF5DatasetHeaderAddress(const char *name)
 {
-  // Parse name
-  std::string name_str(name);
-  std::string::size_type slash_pos = name_str.find("/");
-
-  // Check tree signature
-  data_stream.seekg(static_cast<std::streamoff>(btree_address));
-  const unsigned char expected_tree_signature[] = {'T', 'R', 'E', 'E'};
-  for (int n = 0; n < 4; n++)
-    if (data_stream.get() != expected_tree_signature[n])
-      throw BlacklightException("Unexpected HDF5 B-tree signature.");
-
-  // Check node type
-  if (data_stream.get() != 0)
-    throw BlacklightException("Unexpected HDF5 node type.");
-
-  // Skip node level
-  data_stream.ignore(1);
-
-  // Read number of children
-  unsigned short int num_children;
-  data_stream.read(reinterpret_cast<char *>(&num_children), 2);
-
-  // Skip addresses of siblings
-  data_stream.ignore(16);
-
-  // Go through children
-  std::streamoff list_begin = data_stream.tellg();
-  for (int n_child = 0; n_child < num_children; n_child++)
+  std::string path(name);
+  unsigned long int group_address = root_object_header_address;
+  std::string::size_type start = 0;
+  while (true)
   {
-    // Get child address
-    data_stream.seekg(list_begin + 16 * n_child + 8);
-    unsigned long int child_address = 0;
-    data_stream.read(reinterpret_cast<char *>(&child_address), 8);
+    std::string::size_type slash_pos = path.find('/', start);
+    std::string component = path.substr(start,
+        slash_pos == std::string::npos ? std::string::npos : slash_pos - start);
+    unsigned long int object_address = FindHDF5Link(group_address, component);
+    if (slash_pos == std::string::npos)
+      return object_address;
+    group_address = object_address;
+    start = slash_pos + 1;
+  }
+}
 
-    // Check symbol table node signature and version
-    data_stream.seekg(static_cast<std::streamoff>(child_address));
-    const unsigned char expected_symbol_table_signature[] = {'S', 'N', 'O', 'D'};
-    for (int m = 0; m < 4; m++)
-      if (data_stream.get() != expected_symbol_table_signature[m])
-        throw BlacklightException("Unexpected HDF5 symbol table node signature.");
-    if (data_stream.get() != 1)
-      throw BlacklightException("Unexpected HDF5 symbol table node version.");
-    data_stream.ignore(1);
+//--------------------------------------------------------------------------------------------------
 
-    // Read number of symbols
-    unsigned short int num_symbols;
-    data_stream.read(reinterpret_cast<char *>(&num_symbols), 2);
+// Function to find object linked from group by name
+// Inputs:
+//   group_address: object header address of group
+//   name: name of link (no slashes)
+// Outputs:
+//   returned value: object header address of linked object
+// Notes:
+//   Handles old-style groups (symbol table) and new-style groups (compact or dense links).
+//   Changes stream pointer.
+unsigned long int SimulationReader::FindHDF5Link(unsigned long int group_address, const std::string &name)
+{
+  // Use cached information for root group with symbol table
+  unsigned long int object_address = hdf5_undefined_address;
+  if (group_address == root_object_header_address and root_has_symbol_table)
+    object_address = SearchHDF5SymbolTable(name, root_btree_address, root_data_segment_address);
 
-    // Go through symbols
-    for (int n_symbol = 0; n_symbol < num_symbols; n_symbol++)
-    {
-      // Read addresses
-      unsigned long int link_name_offset, object_header_address;
-      data_stream.read(reinterpret_cast<char *>(&link_name_offset), 8);
-      data_stream.read(reinterpret_cast<char *>(&object_header_address), 8);
-
-      // Check cache type
-      unsigned int cache_type;
-      data_stream.read(reinterpret_cast<char *>(&cache_type), 4);
-      data_stream.ignore(4);
-      if (cache_type == 0 or cache_type == 1)
-        data_stream.ignore(16);
-      else
-        throw BlacklightException("Unexpected HDF5 symbol table entry cache type.");
-
-      // Search for match to dataset name
-      std::streamoff position = data_stream.tellg();
-      data_stream.seekg(static_cast<std::streamoff>(data_segment_address + link_name_offset));
-      std::string local_name;
-      std::getline(data_stream, local_name, '\0');
-      if (slash_pos == std::string::npos and local_name == name_str)
-        return object_header_address;
-
-      // Search for match to group name
-      if (slash_pos != std::string::npos and name_str.compare(0, slash_pos, local_name) == 0)
+  // Otherwise inspect group header
+  else
+  {
+    std::vector<HDF5Message> messages;
+    ReadHDF5ObjectHeaderMessages(group_address, messages);
+    bool symbol_table_found = false;
+    for (const HDF5Message &message : messages)
+      if (message.type == 17 and message.data.size() >= 16)
       {
-        // Go to data object header
-        data_stream.seekg(static_cast<std::streamoff>(object_header_address));
-
-        // Check data object header version
-        if (data_stream.get() != 1)
-          throw BlacklightException("Unexpected HDF5 object header version.");
-        data_stream.ignore(1);
-
-        // Get number of messages
-        unsigned short int num_messages;
-        data_stream.read(reinterpret_cast<char *>(&num_messages), 2);
-
-        // Skip to list of messages
-        data_stream.ignore(12);
-
-        // Go through messages
-        for (int n_message = 0; n_message < num_messages; n_message++)
-        {
-          unsigned short int message_type;
-          data_stream.read(reinterpret_cast<char *>(&message_type), 2);
-          if (message_type != 17)
-            continue;
-          unsigned short int message_size;
-          data_stream.read(reinterpret_cast<char *>(&message_size), 2);
-          if (message_size != 16)
-            throw BlacklightException("Unexpected HDF5 header message size.");
-          unsigned char message_flags;
-          data_stream.read(reinterpret_cast<char *>(&message_flags), 1);
-          if (message_flags & 0b00000010)
-            throw BlacklightException("Unexpected HDF5 header message flag.");
-          data_stream.ignore(3);
-          unsigned long int btree_node_address, heap_node_address;
-          data_stream.read(reinterpret_cast<char *>(&btree_node_address), 8);
-          data_stream.read(reinterpret_cast<char *>(&heap_node_address), 8);
-          unsigned long int data_segment_node_address = ReadHDF5Heap(heap_node_address);
-          return ReadHDF5DatasetHeaderAddress(name + slash_pos + 1, btree_node_address,
-              data_segment_node_address);
-        }
+        unsigned long int btree_address, heap_address;
+        std::memcpy(&btree_address, message.data.data(), 8);
+        std::memcpy(&heap_address, message.data.data() + 8, 8);
+        object_address =
+            SearchHDF5SymbolTable(name, btree_address, ReadHDF5Heap(heap_address));
+        symbol_table_found = true;
+        break;
       }
-
-      // Prepare for next symbol
-      data_stream.seekg(position);
+    if (not symbol_table_found)
+    {
+      std::vector<std::pair<std::string, unsigned long int>> links;
+      ReadHDF5Links(messages, links);
+      for (const std::pair<std::string, unsigned long int> &link : links)
+        if (link.first == name)
+        {
+          object_address = link.second;
+          break;
+        }
     }
   }
 
-  // Report failure to find named dataset
-  throw BlacklightException("Could not find HDF5 dataset in file.");
-  return 0;
+  // Report failure to find named object
+  if (object_address == hdf5_undefined_address)
+    throw BlacklightException(("Could not find HDF5 dataset \"" + name + "\" in file.").c_str());
+  return object_address;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Function to search old-style HDF5 group symbol table for name
+// Inputs:
+//   name: name of link (no slashes)
+//   btree_address: address of group B-tree node
+//   data_segment_address: address of data segment in local name heap of group
+// Outputs:
+//   returned value: address of object header, or hdf5_undefined_address if not found
+// Notes:
+//   Changes stream pointer.
+//   Must have B-tree version 1.
+//   Must have size of offsets 8.
+//   Must be run on little-endian machine.
+unsigned long int SimulationReader::SearchHDF5SymbolTable(const std::string &name,
+    unsigned long int btree_address, unsigned long int data_segment_address)
+{
+  // Read B-tree node header: signature, type, level, number of children, sibling addresses
+  std::vector<unsigned char> buffer;
+  ReadHDF5Bytes(btree_address, 24, buffer);
+  const unsigned char expected_tree_signature[] = {'T', 'R', 'E', 'E'};
+  if (std::memcmp(buffer.data(), expected_tree_signature, 4) != 0)
+    throw BlacklightException("Unexpected HDF5 B-tree signature.");
+  if (buffer[4] != 0)
+    throw BlacklightException("Unexpected HDF5 node type.");
+  unsigned char node_level = buffer[5];
+  unsigned short int num_children;
+  std::memcpy(&num_children, buffer.data() + 6, 2);
+
+  // Read keys and children (key 0, child 0, key 1, ..., child n-1, key n)
+  std::vector<unsigned char> children;
+  ReadHDF5Bytes(btree_address + 24, 16 * static_cast<std::size_t>(num_children) + 8, children);
+
+  // Go through children
+  for (std::size_t n_child = 0; n_child < num_children; n_child++)
+  {
+    unsigned long int child_address;
+    std::memcpy(&child_address, children.data() + 16 * n_child + 8, 8);
+
+    // Descend into internal nodes
+    if (node_level > 0)
+    {
+      unsigned long int object_address =
+          SearchHDF5SymbolTable(name, child_address, data_segment_address);
+      if (object_address != hdf5_undefined_address)
+        return object_address;
+      continue;
+    }
+
+    // Check symbol table node signature and version
+    ReadHDF5Bytes(child_address, 8, buffer);
+    const unsigned char expected_symbol_table_signature[] = {'S', 'N', 'O', 'D'};
+    if (std::memcmp(buffer.data(), expected_symbol_table_signature, 4) != 0)
+      throw BlacklightException("Unexpected HDF5 symbol table node signature.");
+    if (buffer[4] != 1)
+      throw BlacklightException("Unexpected HDF5 symbol table node version.");
+    unsigned short int num_symbols;
+    std::memcpy(&num_symbols, buffer.data() + 6, 2);
+
+    // Go through symbols: link name offset (8), object header address (8), cache type (4),
+    //     reserved (4), scratch pad (16)
+    std::vector<unsigned char> symbols;
+    ReadHDF5Bytes(child_address + 8, 40 * static_cast<std::size_t>(num_symbols), symbols);
+    for (std::size_t n_symbol = 0; n_symbol < num_symbols; n_symbol++)
+    {
+      unsigned long int link_name_offset, object_header_address;
+      std::memcpy(&link_name_offset, symbols.data() + 40 * n_symbol, 8);
+      std::memcpy(&object_header_address, symbols.data() + 40 * n_symbol + 8, 8);
+      data_stream.clear();
+      data_stream.seekg(static_cast<std::streamoff>(data_segment_address + link_name_offset));
+      std::string local_name;
+      std::getline(data_stream, local_name, '\0');
+      if (local_name == name)
+        return object_header_address;
+    }
+  }
+  return hdf5_undefined_address;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -166,124 +186,81 @@ unsigned long int SimulationReader::ReadHDF5DatasetHeaderAddress(const char *nam
 //   *p_data_raw: raw data
 // Notes:
 //   Changes stream pointer.
-//   Must have object header version 1.
-//   Must not have shared header messages.
-//   Must have data layout message version 3.
+//   Must not have shared datatype, dataspace, or layout messages.
+//   Must have data layout message version 3 or 4, with contiguous or compact layout.
 //   Must have size of offsets 8.
 //   Must be run on little-endian machine.
 void SimulationReader::ReadHDF5DataObjectHeader(unsigned long int data_object_header_address,
     unsigned char **p_datatype_raw, unsigned char **p_dataspace_raw, unsigned char **p_data_raw)
 {
-  // Check object header version
-  data_stream.seekg(static_cast<std::streamoff>(data_object_header_address));
-  if (data_stream.get() != 1)
-    throw BlacklightException("Unexpected HDF5 object header version.");
-  data_stream.ignore(1);
-
-  // Read number of header messages
-  unsigned short int num_messages;
-  data_stream.read(reinterpret_cast<char *>(&num_messages), 2);
-
-  // Skip reading object reference count and object header size
-  data_stream.ignore(8);
-
-  // Align to 8 bytes within header (location of padding not documented)
-  data_stream.ignore(4);
-
-  // Prepare containers for message information
-  bool datatype_found = false;
-  bool dataspace_found = false;
-  bool data_layout_found = false;
-  unsigned long int data_address = 0;
-  unsigned long int data_size = 0;
-
   // Go through messages
-  for (int n = 0; n < num_messages; n++)
+  std::vector<HDF5Message> messages;
+  ReadHDF5ObjectHeaderMessages(data_object_header_address, messages);
+  const HDF5Message *p_datatype = nullptr;
+  const HDF5Message *p_dataspace = nullptr;
+  const HDF5Message *p_layout = nullptr;
+  for (const HDF5Message &message : messages)
   {
-    // Read message type and size
-    unsigned short int message_type, message_size;
-    data_stream.read(reinterpret_cast<char *>(&message_type), 2);
-    data_stream.read(reinterpret_cast<char *>(&message_size), 2);
-
-    // Check message flags
-    unsigned char message_flags;
-    data_stream.read(reinterpret_cast<char *>(&message_flags), 1);
-    data_stream.ignore(3);
-    if (message_flags & 0b00000010)
-      throw BlacklightException("Unexpected HDF5 header message flag.");
-
-    // Read message data
-    unsigned char *message_data = new unsigned char[message_size];
-    data_stream.read(reinterpret_cast<char *>(message_data), message_size);
-
-    // Follow any continuation messages
-    if (message_type == 16)
-    {
-      unsigned long int new_offset;
-      std::memcpy(&new_offset, message_data, 8);
-      data_stream.seekg(static_cast<std::streamoff>(new_offset));
+    const HDF5Message **pp_target;
+    if (message.type == 3)
+      pp_target = &p_datatype;
+    else if (message.type == 1)
+      pp_target = &p_dataspace;
+    else if (message.type == 8)
+      pp_target = &p_layout;
+    else
       continue;
-
-    // Inspect any datatype messages
-    }
-    else if (message_type == 3)
-    {
-      if (datatype_found)
-        throw BlacklightException("Too many HDF5 datatypes for dataset.");
-      datatype_found = true;
-      *p_datatype_raw = new unsigned char[message_size];
-      std::memcpy(*p_datatype_raw, message_data, message_size);
-    }
-
-    // Inspect any dataspace messages
-    else if (message_type == 1)
-    {
-      if (dataspace_found)
-        throw BlacklightException("Too many HDF5 dataspaces for dataset.");
-      dataspace_found = true;
-      *p_dataspace_raw = new unsigned char[message_size];
-      std::memcpy(*p_dataspace_raw, message_data, message_size);
-    }
-
-    // Inspect any data layout messages
-    else if (message_type == 8)
-    {
-
-      // Note if data layout has already been found
-      if (data_layout_found)
-        throw BlacklightException("Too many HDF5 data layouts for dataset.");
-      data_layout_found = true;
-
-      // Check layout version and class
-      int offset = 0;
-      if (message_data[offset++] != 3)
-        throw BlacklightException("Unexpected HDF5 data layout message version.");
-      if (message_data[offset++] != 1)
-        throw BlacklightException("Unexpected HDF5 data layout class.");
-
-      // Read data layout
-      std::memcpy(&data_address, message_data + offset, 8);
-      offset += 8;
-      std::memcpy(&data_size, message_data + offset, 8);
-      offset += 8;
-    }
-
-    // Free raw buffer
-    delete[] message_data;
-
-    // Break when required information found
-    if (datatype_found and dataspace_found and data_layout_found)
-      break;
+    if (message.flags & 0b00000010)
+      throw BlacklightException("Shared HDF5 dataset header messages not supported.");
+    if (*pp_target != nullptr)
+      throw BlacklightException("Too many HDF5 datatypes, dataspaces, or layouts for dataset.");
+    *pp_target = &message;
   }
 
   // Check that appropriate messages were found
-  if (not (datatype_found and dataspace_found and data_layout_found))
+  if (p_datatype == nullptr or p_dataspace == nullptr or p_layout == nullptr)
     throw BlacklightException("Could not find needed dataset properties.");
 
-  // Read raw data
+  // Copy datatype and dataspace
+  *p_datatype_raw = new unsigned char[p_datatype->data.size()];
+  std::memcpy(*p_datatype_raw, p_datatype->data.data(), p_datatype->data.size());
+  *p_dataspace_raw = new unsigned char[p_dataspace->data.size()];
+  std::memcpy(*p_dataspace_raw, p_dataspace->data.data(), p_dataspace->data.size());
+
+  // Check layout version and class
+  const std::vector<unsigned char> &layout = p_layout->data;
+  if (layout.size() < 2 or (layout[0] != 3 and layout[0] != 4))
+    throw BlacklightException("Unexpected HDF5 data layout message version.");
+
+  // Copy compact data
+  if (layout[1] == 0)
+  {
+    unsigned short int data_size = 0;
+    if (layout.size() >= 4)
+      std::memcpy(&data_size, layout.data() + 2, 2);
+    if (layout.size() < 4 + static_cast<std::size_t>(data_size))
+      throw BlacklightException("Unexpected HDF5 data layout message size.");
+    *p_data_raw = new unsigned char[data_size];
+    std::memcpy(*p_data_raw, layout.data() + 4, data_size);
+    return;
+  }
+
+  // Read contiguous data
+  if (layout[1] != 1)
+    throw BlacklightException("Unexpected HDF5 data layout class (must be contiguous or compact).");
+  if (layout.size() < 18)
+    throw BlacklightException("Unexpected HDF5 data layout message size.");
+  unsigned long int data_address, data_size;
+  std::memcpy(&data_address, layout.data() + 2, 8);
+  std::memcpy(&data_size, layout.data() + 10, 8);
+  if (data_address == hdf5_undefined_address)
+    throw BlacklightException("HDF5 dataset has no data written.");
   *p_data_raw = new unsigned char[data_size];
+  data_stream.clear();
   data_stream.seekg(static_cast<std::streamoff>(data_address));
-  data_stream.read(reinterpret_cast<char *>(*p_data_raw), static_cast<std::streamoff>(data_size));
+  data_stream.read(reinterpret_cast<char *>(*p_data_raw), static_cast<std::streamsize>(data_size));
+  if (not data_stream)
+    throw BlacklightException("Unexpected end of HDF5 file.");
   return;
 }
 
@@ -301,15 +278,16 @@ void SimulationReader::ReadHDF5DataObjectHeader(unsigned long int data_object_he
 void SimulationReader::ReadHDF5DataspaceDims(const unsigned char *dataspace_raw,
     unsigned long int **p_dims, int *p_num_dims)
 {
-  // Read and check metadata
+  // Read and check metadata (version 1 has 5 reserved bytes, version 2 has 1-byte type)
   int offset = 0;
-  if (dataspace_raw[offset++] != 1)
+  unsigned char version = dataspace_raw[offset++];
+  if (version != 1 and version != 2)
     throw BlacklightException("Unexpected HDF5 dataspace version.");
   *p_num_dims = dataspace_raw[offset++];
   unsigned char flags = dataspace_raw[offset++];
-  if (flags & 0b00000010)
+  if (version == 1 and flags & 0b00000010)
     throw BlacklightException("Unexpected HDF5 dataspace permutation indices.");
-  offset += 5;
+  offset += version == 1 ? 5 : 1;
 
   // Allocate and extract dimensions
   if (*p_num_dims > 0)
