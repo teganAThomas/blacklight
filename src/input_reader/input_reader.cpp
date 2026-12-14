@@ -79,6 +79,7 @@ InputReader::~InputReader()
 //   returned value: number of runs to perform based on inputs
 int InputReader::Read()
 {
+  SetDefaults();
   // Open input file
   std::ifstream input_stream(input_file);
   if (not input_stream.is_open())
@@ -224,20 +225,38 @@ void InputReader::AssignInputVal(std::string key,std::string val){
       opacity_table = ReadBool(val);
     else if (key == "opacity_file")
       opacity_file = val;
+    else if (key == "opacity_nfree_file")
+      opacity_nfree_file = val;
     
     //Store MC file parameters
     else if(key == "mc_input")
       mc_input = ReadBool(val);
-    else if(key == "mc_file")
-      mc_file = val;
-    else if(key == "mc_freq_file")
-      mc_freq_file=val;
-    else if(key == "compton")
-      compton = ReadBool(val);
-    else if(key == "stimulated_compton")
-      stimulated_compton = ReadBool(val);
-    else if(key == "mc_error")
-      mc_error = ReadBool(val);
+    else if(key == "mc_file"){
+      if(mc_input.value()){
+        mc_file = val;
+      }
+    }
+    else if(key == "mc_freq_file"){
+      if(mc_input.value()){
+        mc_freq_file=val;
+      }
+    }
+    else if(key == "compton"){
+      if(mc_input.value()){
+        compton = ReadBool(val);
+      }
+    }
+    else if(key == "stimulated_compton"){
+      if(mc_input.value()){
+        stimulated_compton = ReadBool(val);
+      }
+    }
+    else if(key == "mc_error" && mc_input.has_value()){
+      if(mc_input.value()){
+        mc_error = ReadBool(val);
+      }
+    }
+      
 
     // Store formula parameters
     else if( key == "formula_name")
@@ -350,6 +369,10 @@ void InputReader::AssignInputVal(std::string key,std::string val){
       image_emission = ReadBool(val);
     else if (key == "image_tau")
       image_tau = ReadBool(val);
+    else if (key == "image_mcscat")
+      image_mcscat = ReadBool(val);
+    else if (key == "image_mcscat_ave")
+      image_mcscat_ave = ReadBool(val);
     else if (key == "image_lambda_ave")
       image_lambda_ave = ReadBool(val);
     else if (key == "image_emission_ave")
@@ -518,6 +541,11 @@ void InputReader::AssignInputVal(std::string key,std::string val){
       message << "Unknown key (" << key << ") in input file.";
       throw BlacklightException(message.str().c_str());
     }
+}
+
+void InputReader::SetDefaults(){
+  mc_error = false;
+  
 }
 
 //--------------------------------------------------------------------------------------------------

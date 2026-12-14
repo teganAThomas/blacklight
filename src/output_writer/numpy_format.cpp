@@ -48,13 +48,14 @@ void OutputWriter::WriteNpz()
   // Prepare buffers for data and headers
   int num_image_arrays = (image_light ? 1 : 0)
       + (image_light and model_type == ModelType::simulation and image_polarization ? 3 : 0)
+      + (image_light and opac_table?2:0)
       + (mc_error ? 1 : 0)
       + (image_time ? 1 : 0) + (image_length ? 1 : 0) + (image_lambda ? 1 : 0)
-      + (image_emission ? 1 : 0) + (image_tau ? 1 : 0)
+      + (image_emission ? 1 : 0) + (image_tau ? 1 : 0) + (image_mcscat ? 1 : 0) + (image_mcscat_ave ? 2 : 0)
       + (image_lambda_ave ? CellValues::num_cell_values : 0)
       + (image_emission_ave ? CellValues::num_cell_values : 0)
       + (image_tau_int ? CellValues::num_cell_values : 0) 
-      + (image_photosphere_int ? CellValues::num_cell_values : 0)
+      + (image_photosphere_int ? (CellValues::num_cell_values) : 0)
       + (image_crossings ? 1 : 0);
   int num_full_arrays =
       (output_camera ? 1 : 0) + num_image_arrays + (render_num_images > 0 ? 1 : 0);
@@ -171,6 +172,23 @@ void OutputWriter::WriteNpz()
           data_lengths[array_offset], "V_nu", &local_header_buffers[array_offset]);
       array_offset++;
     }
+    if(opac_table){
+      for (int l = 0; l < image_num_frequencies; l++)
+        image_deep_copy.CopyFrom(image_low[0], (l * image_stride) * num_pix, l * num_pix, num_pix);
+      data_lengths[array_offset] =
+          GenerateNpyFromArray(image_deep_copy, num_dims, &data_buffers[array_offset]);
+      local_header_lengths[array_offset] = GenerateZIPLocalFileHeader(data_buffers[array_offset],
+          data_lengths[array_offset], "I_low", &local_header_buffers[array_offset]);
+      array_offset++;
+
+      for (int l = 0; l < image_num_frequencies; l++)
+        image_deep_copy.CopyFrom(image_high[0], (l * image_stride) * num_pix, l * num_pix, num_pix);
+      data_lengths[array_offset] =
+          GenerateNpyFromArray(image_deep_copy, num_dims, &data_buffers[array_offset]);
+      local_header_lengths[array_offset] = GenerateZIPLocalFileHeader(data_buffers[array_offset],
+          data_lengths[array_offset], "I_high", &local_header_buffers[array_offset]);
+      array_offset++;
+    }
   }
 
   // Write root alternate image data and metadata to buffers
@@ -249,6 +267,35 @@ void OutputWriter::WriteNpz()
         data_lengths[array_offset], "tau", &local_header_buffers[array_offset]);
     array_offset++;
   }
+  if (image_mcscat)
+  {
+    image_shallow_copy = image[0];
+    image_shallow_copy.Slice(3, image_offset_mcscat, image_offset_mcscat + image_num_frequencies - 1);
+    data_lengths[array_offset] =
+        GenerateNpyFromArray(image_shallow_copy, num_dims, &data_buffers[array_offset]);
+    local_header_lengths[array_offset] = GenerateZIPLocalFileHeader(data_buffers[array_offset],
+        data_lengths[array_offset], "mcscat", &local_header_buffers[array_offset]);
+    array_offset++;
+  }
+  if (image_mcscat_ave)
+  {
+    // output the mcscat_ave
+    image_shallow_copy = image[0];
+    image_shallow_copy.Slice(3, image_offset_mcscat_ave, image_offset_mcscat_ave + image_num_frequencies - 1);
+    data_lengths[array_offset] =
+        GenerateNpyFromArray(image_shallow_copy, num_dims, &data_buffers[array_offset]);
+    local_header_lengths[array_offset] = GenerateZIPLocalFileHeader(data_buffers[array_offset],
+        data_lengths[array_offset], "mcscat_ave", &local_header_buffers[array_offset]);
+    array_offset++;
+    // output the mcscat_ave_weight
+    image_shallow_copy = image[0];
+    image_shallow_copy.Slice(3, image_offset_mcscat_ave_weight, image_offset_mcscat_ave_weight + image_num_frequencies - 1);
+    data_lengths[array_offset] =
+        GenerateNpyFromArray(image_shallow_copy, num_dims, &data_buffers[array_offset]);
+    local_header_lengths[array_offset] = GenerateZIPLocalFileHeader(data_buffers[array_offset],
+        data_lengths[array_offset], "mcscat_ave_weight", &local_header_buffers[array_offset]);
+    array_offset++;
+  }
   if (image_lambda_ave)
     for (int n = 0; n < CellValues::num_cell_values; n++)
     {
@@ -299,14 +346,17 @@ void OutputWriter::WriteNpz()
           data_lengths[array_offset], name_buffer, &local_header_buffers[array_offset]);
       array_offset++;
     }
-  if (image_photosphere_int)
+  if (image_photosphere_int){
     for (int n=0; n<CellValues::num_cell_values;n++){
       int num_written = std::snprintf(name_buffer, max_name_length, "photosphere_int_%s", cell_names[n]);
       if (num_written < 0 or num_written >= max_name_length)
         throw BlacklightException("Error naming output array.");
       for (int l = 0; l < image_num_frequencies; l++){
-        image_deep_copy.CopyFrom(image[0],
-            (image_offset_photosphere_int + l * CellValues::num_cell_values + n) * num_pix, l * num_pix,
+        //image_deep_copy.CopyFrom(image[0],
+          //  (image_offset_photosphere_int + l * (CellValues::num_cell_values+3) + n) * num_pix, l * num_pix,
+           // num_pix);
+           image_deep_copy.CopyFrom(image[0],
+            (image_offset_photosphere_int + l * (CellValues::num_cell_values) + n) * num_pix, l * num_pix,
             num_pix);
       }
       data_lengths[array_offset] =
@@ -315,6 +365,24 @@ void OutputWriter::WriteNpz()
           data_lengths[array_offset], name_buffer, &local_header_buffers[array_offset]);
       array_offset++;
     }
+   /* char *photosphere_names[3] = {"x1", "x2", "x3"};
+    for (int n=0; n<3;n++){
+      int num_written = std::snprintf(name_buffer, max_name_length, "photosphere_int_%s", photosphere_names[n]);
+      if (num_written < 0 or num_written >= max_name_length)
+        throw BlacklightException("Error naming output array.");
+      for (int l = 0; l < image_num_frequencies; l++){
+        image_deep_copy.CopyFrom(image[0],
+            (image_offset_photosphere_int + l * (CellValues::num_cell_values+3) +CellValues::num_cell_values+ n) * num_pix, l * num_pix,
+            num_pix);
+      }
+      data_lengths[array_offset] =
+          GenerateNpyFromArray(image_deep_copy, num_dims, &data_buffers[array_offset]);
+      local_header_lengths[array_offset] = GenerateZIPLocalFileHeader(data_buffers[array_offset],
+          data_lengths[array_offset], name_buffer, &local_header_buffers[array_offset]);
+      array_offset++;
+    }
+  */
+  }
   if (image_crossings)
   {
     image_shallow_copy = image[0];
@@ -429,6 +497,7 @@ void OutputWriter::WriteNpz()
             data_lengths[array_offset], name_buffer, &local_header_buffers[array_offset]);
         array_offset++;
       }
+      //TEGAN: to-do: implement the two band treatment for adaptive images
       if(mc_error){
         throw BlacklightWarning("adaptive level output for MC not done yet!");
       }
@@ -496,6 +565,46 @@ void OutputWriter::WriteNpz()
         throw BlacklightException("Error naming output array.");
       image_shallow_copy = image[level];
       image_shallow_copy.Slice(4, image_offset_tau, image_offset_tau + image_num_frequencies - 1);
+      data_lengths[array_offset] =
+          GenerateNpyFromArray(image_shallow_copy, num_dims, &data_buffers[array_offset]);
+      local_header_lengths[array_offset] = GenerateZIPLocalFileHeader(data_buffers[array_offset],
+          data_lengths[array_offset], name_buffer, &local_header_buffers[array_offset]);
+      array_offset++;
+    }
+    if (image_mcscat)
+    {
+      num_written = std::snprintf(name_buffer, max_name_length, "adaptive_mcscat_%d", level);
+      if (num_written < 0 or num_written >= max_name_length)
+        throw BlacklightException("Error naming output array.");
+      image_shallow_copy = image[level];
+      image_shallow_copy.Slice(4, image_offset_mcscat,
+          image_offset_mcscat + image_num_frequencies - 1);
+      data_lengths[array_offset] =
+          GenerateNpyFromArray(image_shallow_copy, num_dims, &data_buffers[array_offset]);
+      local_header_lengths[array_offset] = GenerateZIPLocalFileHeader(data_buffers[array_offset],
+          data_lengths[array_offset], name_buffer, &local_header_buffers[array_offset]);
+      array_offset++;
+    }
+    if (image_mcscat_ave)
+    {
+      num_written = std::snprintf(name_buffer, max_name_length, "adaptive_mcscat_ave_%d", level);
+      if (num_written < 0 or num_written >= max_name_length)
+        throw BlacklightException("Error naming output array.");
+      image_shallow_copy = image[level];
+      image_shallow_copy.Slice(4, image_offset_mcscat_ave,
+          image_offset_mcscat_ave + image_num_frequencies - 1);
+      data_lengths[array_offset] =
+          GenerateNpyFromArray(image_shallow_copy, num_dims, &data_buffers[array_offset]);
+      local_header_lengths[array_offset] = GenerateZIPLocalFileHeader(data_buffers[array_offset],
+          data_lengths[array_offset], name_buffer, &local_header_buffers[array_offset]);
+      array_offset++;
+
+      num_written = std::snprintf(name_buffer, max_name_length, "adaptive_mcscat_ave_weight_%d", level);
+      if (num_written < 0 or num_written >= max_name_length)
+        throw BlacklightException("Error naming output array.");
+      image_shallow_copy = image[level];
+      image_shallow_copy.Slice(4, image_offset_mcscat_ave_weight,
+          image_offset_mcscat_ave_weight + image_num_frequencies - 1);
       data_lengths[array_offset] =
           GenerateNpyFromArray(image_shallow_copy, num_dims, &data_buffers[array_offset]);
       local_header_lengths[array_offset] = GenerateZIPLocalFileHeader(data_buffers[array_offset],
@@ -635,7 +744,6 @@ void OutputWriter::WriteNpz()
   char *buffer = reinterpret_cast<char *>(end_of_directory_buffer);
   std::streamsize length = static_cast<std::streamsize>(end_of_directory_length);
   p_output_stream->write(buffer, length);
-  std::cout<<"before freeing buffers"<<std::endl;
   // Free memory
   for (int n = 0; n < num_arrays; n++)
   {

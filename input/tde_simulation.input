@@ -34,6 +34,7 @@ simulation_athenak_vars = false
 #opacity table parameters
 opacity_table = true
 opacity_file = /PellaShared/swd8g/mc_tde_pol/twoband_991_1e10/tops_rossabs.txt
+opacity_nfree_file = /PellaShared/swd8g/mc_tde_pol/twoband_991_1e10/tops_rossabs_nfree.txt
 
 
 mc_input = true
@@ -85,6 +86,8 @@ image_length          = false     # flag for producing image of geodesic lengths
 image_lambda          = false     # flag for producing image of affine path lengths
 image_emission        = true     # flag for producing image of emission coefficients
 image_tau             = true     # flag for producing image of optical depths
+image_mcscat          = false
+image_mcscat_ave      = false
 image_lambda_ave      = false     # flag for producing lambda-averaged images
 image_emission_ave    = false    # flag for producing emission-averaged images
 image_tau_int         = false    # flag for producing tau-integrated images

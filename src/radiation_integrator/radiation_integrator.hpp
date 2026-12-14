@@ -99,6 +99,8 @@ struct RadiationIntegrator
   bool image_lambda;
   bool image_emission;
   bool image_tau;
+  bool image_mcscat;
+  bool image_mcscat_ave;
   bool image_lambda_ave;
   bool image_emission_ave;
   bool image_tau_int;
@@ -292,9 +294,19 @@ struct RadiationIntegrator
   Array<double> *rho_v = nullptr;
   Array<double> *cell_values = nullptr;
   Array<double> *scat_err = nullptr;
+  Array<double> *j_i_low = nullptr;
+  Array<double> *j_i_high = nullptr;
+  Array<double> *alpha_i_low = nullptr;
+  Array<double> *alpha_i_high = nullptr;
+
+  // Two-band opacity split: fixed high-band fraction, same in every two-band cell
+  // Integrator combines bands as I = opacity_w0 I_high + (1 - opacity_w0) I_low
+  static constexpr double opacity_w0 = 1e-3;
 
   // Image data
   Array<double> *image = nullptr;
+  Array<double> *image_low = nullptr;
+  Array<double> *image_high = nullptr;
   Array<double> image_frequencies;
   Array<double> *momentum_factors = nullptr;
   int image_num_quantities = 0;
@@ -303,6 +315,9 @@ struct RadiationIntegrator
   int image_offset_lambda = 0;
   int image_offset_emission = 0;
   int image_offset_tau = 0;
+  int image_offset_mcscat = 0;
+  int image_offset_mcscat_ave = 0;
+  int image_offset_mcscat_ave_weight = 0;
   int image_offset_lambda_ave = 0;
   int image_offset_emission_ave = 0;
   int image_offset_tau_int = 0;

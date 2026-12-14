@@ -9,21 +9,21 @@ problem_id = isoth   # problem ID: basename of output filenames
 <output1>
 file_type = phlist
 
+#<output2>
+#file_type = hdf5
+#variable = mcscat
+
+#<output3>
+#file_type = hdf5
+#variable = mclab
+
 <output2>
-file_type = hdf5
-variable = mcscat
-
-<output3>
-file_type = hdf5
-variable = mclab
-
-<output4>
 file_type = hdf5
 variable = prim
 
 <mesh>
 nx1        = 128       # Number of zones in X1-direction
-x1min      = 0.01       # minimum value of X1
+x1min      = 9.99e10       # minimum value of X1
 x1max      = 1.0e11      # maximum value of X1
 ix1_mc_bc  = absorb  # inner-X1 boundary flag
 ox1_mc_bc  = escape  # outer-X1 boundary flag
@@ -49,27 +49,22 @@ nx2 = 8
 nx3 = 8
 
 <montecarlo>
-nphot     = 100000000
+nphot     = 10
 iseed     = 121500
-scattering = thomson
+scattering = none
 emission   = freefree
 absorption = freefree
 polarized = false
-#checkmove = 100000000
-#general_mover = true
-#stepsize = 5.000000e-02
-#varystep  = true
-nf_scat = 20
-emin_scat = 1.
-emax_scat = 100.
+
 
 <problem>
-temp     = 1.0e5       # isothermal temperature
+temp     = 1.0e6       # isothermal temperature
 taumin   = 1.0e-1
 taumax   = 1.0e8
+constdens = true
+dens = 1.e-5
 radial = true
-#tnorm   = true
-#emin = 0.01
-#emax = 30.
-emin      = 1.0
-emax      = 100.0
+tnorm   = true
+emin = 0.01
+emax = 1000.
+

@@ -66,6 +66,7 @@ struct InputReader
   //Data - opacity table parameters
   std::optional<bool> opacity_table;
   std::optional<std::string> opacity_file;
+  std::optional<std::string> opacity_nfree_file;
 
   //Data - MC file parameters
   std::optional<bool> mc_input;
@@ -135,6 +136,8 @@ struct InputReader
   std::optional<bool> image_lambda;
   std::optional<bool> image_emission;
   std::optional<bool> image_tau;
+  std::optional<bool> image_mcscat;
+  std::optional<bool> image_mcscat_ave;
   std::optional<bool> image_lambda_ave;
   std::optional<bool> image_emission_ave;
   std::optional<bool> image_tau_int;
@@ -244,6 +247,7 @@ struct InputReader
   // External function
   int Read();
   void AssignInputVal(std::string key,std::string val);
+  void SetDefaults();
 
   // Internal functions - input_reader.cpp
   static bool RemoveableSpace(unsigned char c);

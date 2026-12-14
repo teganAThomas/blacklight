@@ -13,7 +13,6 @@
 #include <optional>   // optional
 #include <sstream>    // ostringstream
 #include <string>     // getline, stod, stoi, string
-
 // Library headers
 #include <omp.h>  // pragmas, omp_get_wtime
 
@@ -40,7 +39,7 @@ MCReader::MCReader(const InputReader *p_input_reader_, const SimulationReader *p
   // Copy general input data
   model_type = p_input_reader->model_type.value();
   mc_input = p_input_reader->mc_input.value();
-  
+
   if(mc_input){
     mc_file_name = p_input_reader->mc_file.value();
     mc_freq_file_name = p_input_reader->mc_freq_file.value();
@@ -50,7 +49,7 @@ MCReader::MCReader(const InputReader *p_input_reader_, const SimulationReader *p
     compton = p_input_reader->compton.value();
     stimulated_compton = p_input_reader->stimulated_compton.value();
     mc_error = p_input_reader->mc_error.value();
-  
+
     if(simulation_all_cgs){
       simulation_rho_cgs = 1.0;
       simulation_r_rg = Physics::c*Physics::c/(simulation_m_msun*Physics::gg_msun);
@@ -113,7 +112,7 @@ MCReader::~MCReader()
     delete[] dataset_names;
   if (num_variable_names > 0)
     delete[] variable_names;
-  
+
   if (scattering_source_terms != nullptr)
   {
     scattering_source_terms[0].Deallocate();
@@ -151,10 +150,6 @@ double MCReader::Read(int snapshot)
   int num_read = 1;
   ReadFreqFile();
   dlf = std::log10(freq_grid(1))-std::log10(freq_grid(0));
-
-  
-  std::printf("full read frequency file time: %f ",omp_get_wtime()-time_start);
-  double time_counter = omp_get_wtime();
   // Open input file
 
   data_stream =
@@ -166,7 +161,7 @@ double MCReader::Read(int snapshot)
     {
       throw BlacklightException("Reading MC files is only implemented for Athena++ formats.");
     }
-  
+
 
   // Read coordinates
   if (first_time)
@@ -175,24 +170,29 @@ double MCReader::Read(int snapshot)
         data_stream = std::ifstream(mc_file_name,std::ios_base::in|std::ios_base::binary);
         if (not data_stream.is_open())
               throw BlacklightException("Could not open file for reading.");
-        
+
         ReadHDF5Superblock();
         ReadHDF5RootObjectHeader();
-        std::printf("read header: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
 
         ReadHDF5IntArray("Levels", levels);
 
-        ReadHDF5FloatArray("x1f", x1f);
-        ReadHDF5FloatArray("x2f", x2f);
-        ReadHDF5FloatArray("x3f", x3f);
-        ReadHDF5FloatArray("x1v", x1v);
-        ReadHDF5FloatArray("x2v", x2v);
-        ReadHDF5FloatArray("x3v", x3v);
-        
+        try{
+          ReadHDF5FloatArray("x1f", x1f);
+          ReadHDF5FloatArray("x2f", x2f);
+          ReadHDF5FloatArray("x3f", x3f);
+          ReadHDF5FloatArray("x1v", x1v);
+          ReadHDF5FloatArray("x2v", x2v);
+          ReadHDF5FloatArray("x3v", x3v);
+        }catch (BlacklightException e){
+          std::printf("Attempting to read MC coordinates as double precision.\n");
+          ReadHDF5DoubleArray("x1f", x1f);
+          ReadHDF5DoubleArray("x2f", x2f);
+          ReadHDF5DoubleArray("x3f", x3f);
+          ReadHDF5DoubleArray("x1v", x1v);
+          ReadHDF5DoubleArray("x2v", x2v);
+          ReadHDF5DoubleArray("x3v", x3v);
+        }
 
-        std::printf("read coordinate time: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
         //Update radial boundaries and check all of the boundaries match
         for(int j=0;j<x1f.n1;j++){
           for(int i=0;i<x1f.n2;i++){
@@ -227,11 +227,7 @@ double MCReader::Read(int snapshot)
             }
           }
         }
-
-
-        std::printf("set true scale and compare: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
-    } 
+    }
 
     Array<float> *scattering;
     scattering = new Array<float>[1];
@@ -239,13 +235,13 @@ double MCReader::Read(int snapshot)
     scattering_first_derivs = new Array<float>[1];
     Array<float> *scattering_second_derivs;
     scattering_second_derivs = new Array<float>[1];
-    
+
     if (first_time)
       {
         int n5 = num_freqs;
         int n4 = levels.n1;
-        int n3 = x3v.n1; 
-        int n2 = x2v.n1; 
+        int n3 = x3v.n1;
+        int n2 = x2v.n1;
         int n1 = x1v.n1;
         if(mc_error){
           scattering[0].Allocate(2*n5,n4, n3, n2, n1);
@@ -253,7 +249,7 @@ double MCReader::Read(int snapshot)
           scattering[0].Allocate(n5,n4, n3, n2, n1);
         }
         if(compton){
-          
+
           if(mc_error){
             scattering_first_derivs[0].Allocate(2*n5,n4, n3, n2, n1);
             scattering_second_derivs[0].Allocate(2*n5,n4, n3, n2, n1);
@@ -267,61 +263,44 @@ double MCReader::Read(int snapshot)
 
         }
         scattering_source_terms[0].Allocate(n5,n4, n3, n2, n1);
+        //TEGAN: I should be doing a like if mc_error statment here
         scattering_error[0].Allocate(n5,n4,n3,n2,n1);
       }
-      std::cout<<"did all the allocations "<<std::endl;
 
-        std::printf("allocate arrays time: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
       //Array<float> source_terms(scattering_source_terms[0]);
       Array<float> shallow_scatter(scattering[0]);
       Array<float> shallow_first_deriv(scattering_first_derivs[0]);
       Array<float> shallow_second_deriv(scattering_second_derivs[0]);
       Array<float> shallow_source_terms(scattering_source_terms[0]);
       Array<float> shallow_scatter_error(scattering_error[0]);
-      std::cout<<"created shallow arrays"<<std::endl;
       //TEGAN: i'm not sure if i have to do this sort of copying, but just doing it for now
       //come back later to check
-      
-      ReadHDF5FloatArray("mcscat",shallow_scatter);
-      std::cout<<"read the mcscat"<<std::endl;
+      try{
+        ReadHDF5FloatArray("mcscat",shallow_scatter);
+      }catch (BlacklightException e){
+        std::printf("Attempting to read MC scattering as double precision.\n");
+        ReadHDF5DoubleArray("mcscat",shallow_scatter);
+      }
 
-        std::printf("read mc scattering: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
       if(compton){
-        std::cout<<"computing gradients"<<std::endl;
         Gradient(shallow_first_deriv, shallow_scatter, ln_freq_grid);
-        std::cout<<" finished computing first gradient "<<std::endl;
         Gradient(shallow_second_deriv, shallow_first_deriv, ln_freq_grid);
       }
-      std::cout<<"done computing gradients"<<std::endl;
 
-        std::printf("compute gradient time: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
       CalculateSourceTerm(shallow_source_terms, shallow_scatter, shallow_first_deriv, shallow_second_deriv,shallow_scatter_error);
-
-
-        std::printf("calc source term time: %f ",omp_get_wtime()-time_counter);
-        time_counter = omp_get_wtime();
-    
-    std::cout<<"finished getting source terms"<<std::endl;
-
+      
     // Close input file
     data_stream.close();
-    std::cout<<"deallocate scattering"<<std::endl;
 
     scattering[0].Deallocate();
     delete[] scattering;
 
-    std::cout<<"deallocate scattering deriv"<<std::endl;
     scattering_first_derivs[0].Deallocate();
     delete[] scattering_first_derivs;
 
-    std::cout<<"deallocate scattering second deriv"<<std::endl;
     scattering_second_derivs[0].Deallocate();
     delete[] scattering_second_derivs;
-    
-    std::cout<<" finished everything"<<std::endl;
+
 
     // Update first time flag
     first_time = false;
@@ -351,7 +330,6 @@ void MCReader::ReadFreqFile()
     throw BlacklightException(msg.str().c_str());
   }
 
-  
   fscanf(mc_freq_file,"%d",&(num_freqs));
 
 
@@ -363,7 +341,6 @@ void MCReader::ReadFreqFile()
   for(int i=0; i<num_freqs; ++i){
     fscanf(mc_freq_file,"%d",&(trash));
     fscanf(mc_freq_file,"%lf",&(freq_grid(i)));
-    //std::cout<<freq_grid(i)<<std::endl;
     fscanf(mc_freq_file,"%lf",&(trash));
     fscanf(mc_freq_file,"%lf",&(trash));
     ln_freq_grid(i) = std::log(freq_grid(i));
@@ -377,39 +354,50 @@ void MCReader::ReadFreqFile()
 
 //--------------------------------------------------------------------------------------------------
 
-// Function for evaluating the gradient of f over x 
+// Function for evaluating the gradient of f over x
 // Used specifically to calculate the gradient of J over frequency for the Compton source term
-void MCReader::Gradient(Array<float> &grad,Array<float> &f, Array<double> &x){
+void MCReader::Gradient(Array<float> &grad, Array<float> &f, Array<double> &x){
   int nx = x.n1;
-  if(nx!=num_freqs){
-    std::printf("nx: %d mc_num_freqs: %d",nx,num_freqs);
-  }
-  #pragma omp parallel for schedule(static) collapse(4)
-  for(int i=0;i<f.n1;i++){
-    for(int j=0;j<f.n2;j++){
-      for(int k=0;k<f.n3;k++){
-        for(int b=0;b<f.n4;b++){
-          grad(0,b,k,j,i) = (f(1,b,k,j,i) - f(0,b,k,j,i))/(x(1) - x(0));
 
-          grad(nx-1,b,k,j,i) = (f(nx-1,b,k,j,i) - f(nx-2,b,k,j,i))/(x(nx-1) - x(nx-2));
-          if(mc_error){  
-            //std::printf("calculating grad error ");
-            grad(nx,b,k,j,i) = (f(1+nx,b,k,j,i) - f(nx,b,k,j,i))/(x(1) - x(0));
-            grad(2*nx-1,b,k,j,i) = (f(2*nx-1,b,k,j,i) - f(2*nx-2,b,k,j,i))/(x(nx-1) - x(nx-2));
-            //std::printf("calculated first two grad errors "); 
+  // Endpoints (l=0, l=nx-1): parallelize over b,k,j; keep i innermost/contiguous
+  #pragma omp parallel for schedule(static) collapse(3)
+  for(int b=0;b<f.n4;b++){
+    for(int k=0;k<f.n3;k++){
+      for(int j=0;j<f.n2;j++){
+        for(int i=0;i<f.n1;i++){
+          grad(0,b,k,j,i)    = (std::max<float>(0.0,f(1,b,k,j,i))   - std::max<float>(0.0,f(0,b,k,j,i)))   /(x(1)-x(0));
+          grad(nx-1,b,k,j,i) = (std::max<float>(0.0,f(nx-1,b,k,j,i)) - std::max<float>(0.0,f(nx-2,b,k,j,i)))/(x(nx-1)-x(nx-2));
+          if(mc_error){
+            float f1 = std::max<float>(0.0,f(1+nx,b,k,j,i));
+            float f0 = std::max<float>(0.0,f(nx,b,k,j,i));
+            grad(nx,b,k,j,i) = std::sqrt((f1*f1 + f0*f0))/(x(1)-x(0));
+            float fN1 = std::max<float>(0.0,f(2*nx-1,b,k,j,i));
+            float fN2 = std::max<float>(0.0,f(2*nx-2,b,k,j,i));
+            grad(2*nx-1,b,k,j,i) = std::sqrt((fN1*fN1 + fN2*fN2))/(x(nx-1)-x(nx-2));
           }
-          
-          for(int l=1;l<(num_freqs-1);l++){
-            grad(l,b,k,j,i) = (f(l+1,b,k,j,i) - f(l-1,b,k,j,i))/(x(l+1) - x(l-1));
+        }
+      }
+    }
+  }
+
+  // Interior: l as one of the collapsed/parallel dims, i innermost/contiguous
+  #pragma omp parallel for schedule(static) collapse(4)
+  for(int l=1;l<num_freqs-1;l++){
+    for(int b=0;b<f.n4;b++){
+      for(int k=0;k<f.n3;k++){
+        for(int j=0;j<f.n2;j++){
+          for(int i=0;i<f.n1;i++){
+            grad(l,b,k,j,i) = (f(l+1,b,k,j,i) - f(l-1,b,k,j,i))/(x(l+1)-x(l-1));
             if(mc_error){
-              grad(l+nx,b,k,j,i) = (f(l+1+nx,b,k,j,i) - f(l-1+nx,b,k,j,i))/(x(l+1) - x(l-1));
+              float fp = f(l+1+nx,b,k,j,i), fm = f(l-1+nx,b,k,j,i);
+              grad(l+nx,b,k,j,i) = std::sqrt((fp*fp + fm*fm))/(x(l+1)-x(l-1));
             }
           }
         }
       }
     }
   }
-} 
+}
 
 void MCReader::CalculateSourceTerm(Array<float> &source_term,Array<float> &scattering,Array<float> &scattering_prime,Array<float> &scattering_prime_prime,Array<float> &scattering_error){
   // Calculate the source term using the scattering and its derivatives
@@ -417,21 +405,50 @@ void MCReader::CalculateSourceTerm(Array<float> &source_term,Array<float> &scatt
   double e_unit = simulation_rho_cgs * Physics::c * Physics::c * simulation_v_c*simulation_v_c;
   double b_unit = std::sqrt(4.0 * Math::pi * e_unit);
 
-  #pragma omp parallel for schedule(static) collapse(4)
-  for(int i=0;i<source_term.n1;i++){
-    for(int j=0;j<source_term.n2;j++){
+  if(!compton){
+    //when not doing checks it might be a good idea to see if I can simplify this down to a simple copy
+    #pragma omp parallel for schedule(static) collapse(5)
+    for(int l=0;l<source_term.n5;l++){
+    for(int b=0;b<source_term.n4;b++){
       for(int k=0;k<source_term.n3;k++){
-        for(int b=0;b<source_term.n4;b++){
+      for(int j=0;j<source_term.n2;j++){
+    for(int i=0;i<source_term.n1;i++){
+
+              if(std::isnan(scattering(l,b,k,j,i))||scattering(l,b,k,j,i)<=0.0){
+                //happens a lot now!
+                //std::printf("Scattering value Nan or negative! frequency index: %d, block index: %d, k index: %d, j index: %d, i index: %d, scattering value: %.15f \n",l,b,k,j,i,scattering(l,b,k,j,i));
+                source_term(l,b,k,j,i) = 0.0;
+                scattering_error(l,b,k,j,i) = 0.0;
+              }else{
+                source_term(l,b,k,j,i) = scattering(l,b,k,j,i);
+                if(mc_error){
+                scattering_error(l,b,k,j,i) = scattering(l+source_term.n5,b,k,j,i);
+                }else{
+                  scattering_error(l,b,k,j,i) = 0.0;
+                }
+              }
+
+              scattering_error(l,b,k,j,i) *= scattering_error(l,b,k,j,i);
+            }
+          }
+        }
+      }
+    }
+  }else{
+  #pragma omp parallel for schedule(static) collapse(4)
+  for(int b=0;b<source_term.n4;b++){
+      for(int k=0;k<source_term.n3;k++){
+      for(int j=0;j<source_term.n2;j++){
+    for(int i=0;i<source_term.n1;i++){
           double rho_cgs;
           double pgas_cgs;
           double gcov_sim[4][4];
           double gcon_sim[4][4];
           double kb_tt_e_cgs;
           double theta_e;
-          if(compton){
             rho_cgs = simulation_rho_cgs*grid_prim[0](ind_rho,b,k,j,i);
             pgas_cgs = e_unit*grid_prim[0](p_simulation_reader->ind_pgas,b,k,j,i);
-            
+
             // Calculate electron temperature for model with T_i/T_e a function of beta (E1 1)
             kb_tt_e_cgs = std::numeric_limits<double>::quiet_NaN();
             theta_e = std::numeric_limits<double>::quiet_NaN();
@@ -443,10 +460,6 @@ void MCReader::CalculateSourceTerm(Array<float> &source_term,Array<float> &scatt
               double bb1_sim = grid_prim[0](p_simulation_reader->ind_bb1,b,k,j,i);
               double bb2_sim = grid_prim[0](p_simulation_reader->ind_bb2,b,k,j,i);
               double bb3_sim = grid_prim[0](p_simulation_reader->ind_bb3,b,k,j,i);
-              uu1_sim *=simulation_v_c;
-              uu2_sim *=simulation_v_c;
-              uu3_sim *=simulation_v_c;
-
               uu1_sim *=simulation_v_c;
               uu2_sim *=simulation_v_c;
               uu3_sim *=simulation_v_c;
@@ -499,7 +512,7 @@ void MCReader::CalculateSourceTerm(Array<float> &source_term,Array<float> &scatt
               double tti_tte = (plasma_rat_high + plasma_rat_low * beta_inv * beta_inv)
                   / (1.0 + beta_inv * beta_inv);
               double kb_tt_tot_cgs = plasma_mu * Physics::m_p * pgas_cgs / rho_cgs;
-              
+
               if (plasma_use_p)
                 kb_tt_e_cgs = (1.0 + plasma_ne_ni) / (tti_tte + plasma_ne_ni) * kb_tt_tot_cgs;
               else
@@ -507,7 +520,7 @@ void MCReader::CalculateSourceTerm(Array<float> &source_term,Array<float> &scatt
                 kb_tt_e_cgs = (1.0 + plasma_ne_ni) * kb_tt_tot_cgs / (plasma_gamma - 1.0);
                 kb_tt_e_cgs /= tti_tte / (plasma_gamma_i - 1.0) + plasma_ne_ni / (plasma_gamma_e - 1.0);
               }
-              
+
               theta_e = kb_tt_e_cgs / (Physics::m_e * Physics::c * Physics::c);
             }
             if(plasma_thermal_frac!=0.0 and plasma_model == PlasmaModel::one_temp)
@@ -518,9 +531,9 @@ void MCReader::CalculateSourceTerm(Array<float> &source_term,Array<float> &scatt
               }else{
                 kb_tt_tot_cgs = plasma_mu * Physics::m_p *pgas_cgs / rho_cgs;
               }
-              
+
               kb_tt_e_cgs = kb_tt_tot_cgs;
-              
+
               theta_e = kb_tt_e_cgs / (Physics::m_e * Physics::c * Physics::c);
 
             }
@@ -533,26 +546,52 @@ void MCReader::CalculateSourceTerm(Array<float> &source_term,Array<float> &scatt
               theta_e = 1.0 / 5.0 * (std::sqrt(1.0 + 25.0 * rho_kappa_e_cbrt * rho_kappa_e_cbrt) - 1.0);
               kb_tt_e_cgs = theta_e * Physics::m_e * Physics::c * Physics::c;
             }
-          }
+
 
           for(int l=0;l<source_term.n5;l++){
             //calculate frequency dependent compton source term
             double x = Physics::h*freq_grid(l)/(Physics::m_e*Physics::c*Physics::c);
-            if(compton){
-              //std::printf("first term: %.5e, second term: %.5e, third term: %.5e",(1-x)*scattering(l,b,k,j,i),(x-3*theta_e)*scattering_prime(l,b,k,j,i),theta_e*scattering_prime_prime(l,b,k,j,i));
+
+           /* if(scattering(l,b,k,j,i)<0.0 || scattering(std::max(l-1,0),b,k,j,i)<0.0 || scattering(std::min(l+1,source_term.n5-1),b,k,j,i)<0.0){
+              source_term(l,b,k,j,i) = 0.0;
+              scattering_error(l,b,k,j,i) = 0.0;
+            }else{*/
+            if(!std::isnan(scattering(l,b,k,j,i)) && scattering(l,b,k,j,i)>0.0){
               source_term(l,b,k,j,i) = (1-x)*scattering(l,b,k,j,i)+ (x-3*theta_e)*scattering_prime(l,b,k,j,i)+theta_e*scattering_prime_prime(l,b,k,j,i);
               /*double sigma_prime = scattering(l+source_term.n5+1,b,k,j,i)/std::pow((ln_freq_grid(l+1)-ln_freq_grid(l-1)),2.) + scattering(l+source_term.n5-1,b,k,j,i)/std::pow((ln_freq_grid(l+1)-ln_freq_grid(l-1)),2.);
               double sigma_prime_minus = scattering(l+source_term.n5,b,k,j,i)/std::pow((ln_freq_grid(l)-ln_freq_grid(l-2)),2.) + scattering(l+source_term.n5-2,b,k,j,i)/std::pow((ln_freq_grid(l)-ln_freq_grid(l-2)),2.);
               double sigma_prime_plus = scattering(l+source_term.n5+2,b,k,j,i)/std::pow((ln_freq_grid(l+2)-ln_freq_grid(l)),2.) + scattering(l+source_term.n5,b,k,j,i)/std::pow((ln_freq_grid(l+2)-ln_freq_grid(l)),2.);
-              
+
               double sigma_prime_prime = sigma_prime_plus/std::pow((ln_freq_grid(l+1)-ln_freq_grid(l-1)),2.) + sigma_prime_minus/std::pow((ln_freq_grid(l+1)-ln_freq_grid(l-1)),2.);
               */
-              if(mc_error){
-                scattering_error(l,b,k,j,i) = scattering(l+source_term.n5,b,k,j,i)*(1-x)*(1-x) + scattering_prime(l+source_term.n5,b,k,j,i)*(x-3.*theta_e)*(x-3.*theta_e) + scattering_prime_prime(l+source_term.n5,b,k,j,i)*theta_e*theta_e;
-              
+              //Note: scattering_error's here are directly computed as variances
+              if(!stimulated_compton && mc_error){
+                scattering_error(l,b,k,j,i) = std::pow(scattering(l+source_term.n5,b,k,j,i),2.)*(1-x)*(1-x) + std::pow(scattering_prime(l+source_term.n5,b,k,j,i),2.)*(x-3.*theta_e)*(x-3.*theta_e) + std::pow(scattering_prime_prime(l+source_term.n5,b,k,j,i),2.)*theta_e*theta_e;
               }else{
                 scattering_error(l,b,k,j,i) = 0.0;
               }
+              if(stimulated_compton){
+                source_term(l,b,k,j,i) += Physics::c*Physics::c*x*scattering(l,b,k,j,i)*(scattering_prime(l,b,k,j,i)-scattering(l,b,k,j,i))/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l));
+                if(mc_error){
+                  scattering_error(l,b,k,j,i) = std::pow(scattering(l+source_term.n5,b,k,j,i),2.)*std::pow(1-x+(Physics::c*Physics::c*x/(Physics::h*freq_grid(l)*freq_grid(l)))*scattering_prime(l,b,k,j,i) - (2.*Physics::c*Physics::c*x/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l)))*scattering(l,b,k,j,i),2.)+std::pow(scattering_prime(l+source_term.n5,b,k,j,i),2.)*std::pow(x-3*theta_e+scattering(l,b,k,j,i)*(Physics::c*Physics::c*x)/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l)),2.)+ std::pow(scattering_prime_prime(l+source_term.n5,b,k,j,i),2.)*theta_e*theta_e;
+                }else{
+                  scattering_error(l,b,k,j,i) = 0.0;
+                }
+              }
+            }else{
+              //happens a lot!
+              //std::printf("Scattering value Nan or negative!");
+              source_term(l,b,k,j,i) = 0.0;
+              scattering_error(l,b,k,j,i) = 0.0;
+            }
+              /*if(source_term(l,b,k,j,i)<scattering_error(l,b,k,j,i)){
+                source_term(l,b,k,j,i) = 0.0;
+                scattering_error(l,b,k,j,i) = 0.0;
+                //there doesn't seem to be a particular frequency that gets more negatives than others just by simple look at print
+               //std::printf("negative source terms: %.3e error: %.3e source term minus 1: %.3e freq: %d",scattering(l,b,k,j,i),scattering(l+source_term.n5,b,k,j,i),scattering(l-1,b,k,j,i),l);
+
+              }*/
+           // }
               /*if(source_term(l,b,k,j,i)<0.0 && scattering(l,b,k,j,i)<0.0){
                 //1-x seems pretty much always positive, 3*theta_e>x most of the time but not always.
                 //frequency: 3.416e+16, x: 2.764e-04, theta_e: 4.283e-03
@@ -568,37 +607,15 @@ void MCReader::CalculateSourceTerm(Array<float> &source_term,Array<float> &scatt
 
                 std::printf("scattering negative!: %.3e ",scattering(l,b,k,j,i));
               }*/
-              if(stimulated_compton){
-                source_term(l,b,k,j,i) += Physics::c*Physics::c*x*scattering(l,b,k,j,i)*(scattering_prime(l,b,k,j,i)-scattering(l,b,k,j,i))/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l));
-                if(mc_error){
-                  scattering_error(l,b,k,j,i) = scattering(l+source_term.n5,b,k,j,i)*std::pow(1-x+(Physics::c*Physics::c*x/(Physics::h*freq_grid(l)*freq_grid(l)))*scattering_prime(l,b,k,j,i) - (2.*Physics::c*Physics::c*x/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l)))*scattering(l,b,k,j,i),2.)+scattering_prime(l+source_term.n5,b,k,j,i)*std::pow(x-3*theta_e+scattering(l,b,k,j,i)*(Physics::c*Physics::c*x)/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l)),2.)+ scattering_prime_prime(l+source_term.n5,b,k,j,i)*theta_e*theta_e;
-                }else{
-                  scattering_error(l,b,k,j,i) = 0.0;
-                }
-              }
-            }else{
-              source_term(l,b,k,j,i) = scattering(l,b,k,j,i);
-              if(mc_error){  
-                scattering_error(l,b,k,j,i) = scattering(l+source_term.n5,b,k,j,i);
-              }else{
-                scattering_error(l,b,k,j,i) = 0.0;
-              }
-            }
+
+
             //turn standard deviation to variance. this will be used up until integration
-            scattering_error(l,b,k,j,i) *= scattering_error(l,b,k,j,i);
-            
+            //scattering_error(l,b,k,j,i) *= scattering_error(l,b,k,j,i);
+
           }
         }
       }
     }
   }
+  }
 }
-
-//full read frequency file time: 0.000098 read header: 0.000135 read coordinate time: 0.001295 set true scale and compare: 0.002711 allocate arrays time: 0.000045 read mc scattering: 4.322940 compute gradient time: 93.839276 scattering negative!: -2.218e-01 scattering negative!: -1.525e+06 scattering negative!: -7.940e-03 scattering negative!: -2.149e-03 scattering negative!: -1.914e+03 scattering negative!: -3.016e+03 scattering negative!: -1.188e+03 scattering negative!: -7.264e+07 scattering negative!: -4.726e-02 scattering negative!: -5.926e-03 scattering negative!: -2.386e+07 scattering negative!: -2.202e-02 scattering negative!: -2.202e-02 scattering negative!: -2.167e+06 scattering negative!: -2.568e+06 scattering negative!: -1.731e+01 scattering negative!: -1.091e+01 scattering negative!: -8.664e+00 scattering negative!: -6.879e+00 scattering negative!: -5.461e+00 scattering negative!: -2.140e+05 scattering negative!: -1.077e+06 scattering negative!: -6.932e+05 
-//calc source term time: 104.279882 
-// d_unit = 1.00000e-04, v_unit = 1.00000e+00, e_unit = 8.98755e+16
-
-//full read frequency file time: 0.000579 read header: 0.000185 read coordinate time: 0.003372 set true scale and compare: 0.008634 allocate arrays time: 0.000046 read mc scattering: 21.297775 compute gradient time: 128.174272 
-//scattering negative!: -4.766e+01 scattering negative!: -4.766e+01 scattering negative!: -1.881e+02 scattering negative!: -7.445e+01 scattering negative!: -1.881e+02 scattering negative!: -7.445e+01 scattering negative!: -3.625e-01 
-// calc sourceterm time: 121.561564 
-// d_unit = 1.00000e-04, v_unit = 1.00000e+00, e_unit = 8.98755e+16

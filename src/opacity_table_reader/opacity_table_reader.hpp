@@ -57,10 +57,21 @@ struct OpacityTableReader
 
   double ne_ni;
   double mu;
-  
-  // External function
+
+  // Free electrons per atom (tops_regrid.py's _nfree.txt), on the same (T, rho) grid
+  //   When present, n_e = rho N_free / (Abar m_u) replaces plasma_ne_ni rho / (mu m_p)
+  std::string nfree_file;
+  bool have_nfree = false;
+  double abar = 0.0;
+  Array<double> nfree_tab;  // (num_temps, num_rho)
+
+  // External functions
   double Read(int snapshot);
   void InterpolateToUniformTLog();
+  double ElectronDensity(double temp, double rho) const;
+
+  // Internal functions
+  void ReadNFree();
 
   // Internal functions - opacity_reader.cpp
   //std::string FormatFilename(int file_number);

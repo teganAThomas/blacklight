@@ -70,17 +70,20 @@ OutputWriter::OutputWriter(const InputReader *p_input_reader_,
         and not (output_format == OutputFormat::npz or output_format == OutputFormat::npy))
       throw BlacklightException("Only npz or npy outputs support polarization.");
   }
+  opac_table = p_input_reader->opacity_table.value();
   image_time = p_input_reader->image_time.value();
   image_length = p_input_reader->image_length.value();
   image_lambda = p_input_reader->image_lambda.value();
   image_emission = p_input_reader->image_emission.value();
   image_tau = p_input_reader->image_tau.value();
+  image_mcscat = p_input_reader->image_mcscat.value();
+  image_mcscat_ave = p_input_reader->image_mcscat_ave.value();
   image_lambda_ave = p_input_reader->image_lambda_ave.value();
   image_emission_ave = p_input_reader->image_emission_ave.value();
   image_tau_int = p_input_reader->image_tau_int.value();
   image_photosphere_int = p_input_reader->image_photosphere_int.value();
   image_crossings = p_input_reader->image_crossings.value();
-  if ((image_time or image_length or image_lambda or image_emission or image_tau or image_lambda_ave
+  if ((image_time or image_length or image_lambda or image_emission or image_tau or image_mcscat or image_mcscat_ave or image_lambda_ave
       or image_emission_ave or image_tau_int or image_photosphere_int or image_crossings)
       and not (output_format == OutputFormat::npz))
     throw BlacklightException("Only npz outputs support non-light images.");
@@ -89,6 +92,7 @@ OutputWriter::OutputWriter(const InputReader *p_input_reader_,
   image_offset_lambda = p_radiation_integrator->image_offset_lambda;
   image_offset_emission = p_radiation_integrator->image_offset_emission;
   image_offset_tau = p_radiation_integrator->image_offset_tau;
+  image_offset_mcscat = p_radiation_integrator->image_offset_mcscat;
   image_offset_lambda_ave = p_radiation_integrator->image_offset_lambda_ave;
   image_offset_emission_ave = p_radiation_integrator->image_offset_emission_ave;
   image_offset_tau_int = p_radiation_integrator->image_offset_tau_int;
@@ -137,6 +141,11 @@ OutputWriter::OutputWriter(const InputReader *p_input_reader_,
 
   // Allocate space for image data
   image = new Array<double>[adaptive_max_level+1];
+  if(opac_table){
+    image_low = new Array<double>[adaptive_max_level+1];
+    image_high = new Array<double>[adaptive_max_level+1];
+  }
+  
 
   // Allocate space for render data
   render = new Array<double>[adaptive_max_level+1];
@@ -162,6 +171,10 @@ OutputWriter::~OutputWriter()
   delete[] camera_pos;
   delete[] camera_dir;
   delete[] image;
+  if(opac_table){
+    delete[] image_low;
+    delete[] image_high;
+  }
   delete[] render;
 }
 
@@ -216,8 +229,8 @@ void OutputWriter::Write(int snapshot)
   }
 
   // Make shallow copies of image data, reshaping the arrays
-  if (image_light or image_time or image_length or image_lambda or image_emission or image_tau
-      or image_lambda_ave or image_emission_ave or image_tau_int or image_photosphere_int or image_crossings)
+  if (image_light or image_time or image_length or image_lambda or image_emission or image_tau or image_mcscat
+      or image_mcscat_ave or image_lambda_ave or image_emission_ave or image_tau_int or image_photosphere_int or image_crossings)
   {
     image[0] = p_radiation_integrator->image[0];
     image[0].n3 = image[0].n2;
@@ -230,6 +243,33 @@ void OutputWriter::Write(int snapshot)
       image[level].n3 = block_counts_array(level);
       image[level].n2 = adaptive_block_size;
       image[level].n1 = adaptive_block_size;
+    }
+    if(opac_table){
+      image_low[0] = p_radiation_integrator->image_low[0];
+      image_low[0].n3 = image_low[0].n2;
+      image_low[0].n2 = camera_resolution;
+      image_low[0].n1 = camera_resolution;
+      for (int level = 1; level <= adaptive_num_levels_array(0); level++)
+      {
+        image_low[level] = p_radiation_integrator->image_low[level];
+        image_low[level].n4 = image_low[level].n2;
+        image_low[level].n3 = block_counts_array(level);
+        image_low[level].n2 = adaptive_block_size;
+        image_low[level].n1 = adaptive_block_size;
+      }
+
+      image_high[0] = p_radiation_integrator->image_high[0];
+      image_high[0].n3 = image_high[0].n2;
+      image_high[0].n2 = camera_resolution;
+      image_high[0].n1 = camera_resolution;
+      for (int level = 1; level <= adaptive_num_levels_array(0); level++)
+      {
+        image_high[level] = p_radiation_integrator->image_high[level];
+        image_high[level].n4 = image_high[level].n2;
+        image_high[level].n3 = block_counts_array(level);
+        image_high[level].n2 = adaptive_block_size;
+        image_high[level].n1 = adaptive_block_size;
+      }
     }
   }
 

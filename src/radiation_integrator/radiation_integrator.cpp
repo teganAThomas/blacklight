@@ -78,9 +78,15 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
     simulation_hd_only = p_input_reader->simulation_hd_only.value();
     simulation_mc_temp = p_input_reader->simulation_mc_temp.value();
     mc_input = p_input_reader->mc_input.value();
-    compton = p_input_reader->compton.value();
-    stimulated_compton = p_input_reader->stimulated_compton.value();
-    mc_error = p_input_reader->mc_error.value();
+    if(mc_input){
+      compton = p_input_reader->compton.value();
+      stimulated_compton = p_input_reader->stimulated_compton.value();
+      mc_error = p_input_reader->mc_error.value();
+    }else{
+      compton = false;
+      stimulated_compton = false;
+      mc_error = false;
+    }
   }
 
   // Copy formula parameters
@@ -146,6 +152,8 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
   image_length = p_input_reader->image_length.value();
   image_lambda = p_input_reader->image_lambda.value();
   image_emission = p_input_reader->image_emission.value();
+  image_mcscat = p_input_reader->image_mcscat.value();
+  image_mcscat_ave = p_input_reader->image_mcscat_ave.value();
   image_tau = p_input_reader->image_tau.value();
   image_free_free = p_input_reader->image_free_free.value();
   image_scattering = p_input_reader->image_scattering.value();
@@ -239,8 +247,8 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
       }
     }
   }
-  if (not (image_light or image_time or image_length or image_lambda or image_emission or image_tau
-      or image_lambda_ave or image_emission_ave or image_tau_int or image_photosphere_int or image_crossings
+  if (not (image_light or image_time or image_length or image_lambda or image_emission or image_tau or image_mcscat
+      or image_mcscat_ave or image_lambda_ave or image_emission_ave or image_tau_int or image_photosphere_int or image_crossings
       or render_num_images > 0))
     throw BlacklightException("No image or rendering selected.");
 
@@ -459,6 +467,10 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
   cell_values = new Array<double>[adaptive_max_level+1];
   
   scat_err = new Array<double>[adaptive_max_level+1];
+  j_i_low = new Array<double>[adaptive_max_level+1];
+  alpha_i_low = new Array<double>[adaptive_max_level+1];
+  j_i_high = new Array<double>[adaptive_max_level+1];
+  alpha_i_high = new Array<double>[adaptive_max_level+1];
 
   // Copy slow-light extrapolation tolerance
   if (slow_light_on)
@@ -485,6 +497,8 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
 
   // Allocate space for image data
   image = new Array<double>[adaptive_max_level+1];
+  image_low = new Array<double>[adaptive_max_level+1];
+  image_high = new Array<double>[adaptive_max_level+1];
 
   // Calculate number of simultaneous images and their offsets
   if (image_light)
@@ -497,6 +511,9 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
     image_offset_lambda = image_num_quantities;
     image_offset_emission = image_num_quantities;
     image_offset_tau = image_num_quantities;
+    image_offset_mcscat = image_num_quantities;
+    image_offset_mcscat_ave = image_num_quantities;
+    image_offset_mcscat_ave_weight = image_num_quantities;
     image_offset_lambda_ave = image_num_quantities;
     image_offset_emission_ave = image_num_quantities;
     image_offset_tau_int = image_num_quantities;
@@ -510,6 +527,9 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
     image_offset_lambda = image_num_quantities;
     image_offset_emission = image_num_quantities;
     image_offset_tau = image_num_quantities;
+    image_offset_mcscat = image_num_quantities;
+    image_offset_mcscat_ave = image_num_quantities;
+    image_offset_mcscat_ave_weight = image_num_quantities;
     image_offset_lambda_ave = image_num_quantities;
     image_offset_emission_ave = image_num_quantities;
     image_offset_tau_int = image_num_quantities;
@@ -523,6 +543,9 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
     image_offset_lambda = image_num_quantities;
     image_offset_emission = image_num_quantities;
     image_offset_tau = image_num_quantities;
+    image_offset_mcscat = image_num_quantities;
+    image_offset_mcscat_ave = image_num_quantities;
+    image_offset_mcscat_ave_weight = image_num_quantities;
     image_offset_lambda_ave = image_num_quantities;
     image_offset_emission_ave = image_num_quantities;
     image_offset_tau_int = image_num_quantities;
@@ -535,6 +558,9 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
     image_offset_lambda = image_num_quantities;
     image_offset_emission = image_num_quantities;
     image_offset_tau = image_num_quantities;
+    image_offset_mcscat = image_num_quantities;
+    image_offset_mcscat_ave = image_num_quantities;
+    image_offset_mcscat_ave_weight = image_num_quantities;
     image_offset_lambda_ave = image_num_quantities;
     image_offset_emission_ave = image_num_quantities;
     image_offset_tau_int = image_num_quantities;
@@ -546,6 +572,9 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
     image_num_quantities += image_num_frequencies;
     image_offset_emission = image_num_quantities;
     image_offset_tau = image_num_quantities;
+    image_offset_mcscat = image_num_quantities;
+    image_offset_mcscat_ave = image_num_quantities;
+    image_offset_mcscat_ave_weight = image_num_quantities;
     image_offset_lambda_ave = image_num_quantities;
     image_offset_emission_ave = image_num_quantities;
     image_offset_tau_int = image_num_quantities;
@@ -556,6 +585,9 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
   {
     image_num_quantities += image_num_frequencies;
     image_offset_tau = image_num_quantities;
+    image_offset_mcscat = image_num_quantities;
+    image_offset_mcscat_ave = image_num_quantities;
+    image_offset_mcscat_ave_weight = image_num_quantities;
     image_offset_lambda_ave = image_num_quantities;
     image_offset_emission_ave = image_num_quantities;
     image_offset_tau_int = image_num_quantities;
@@ -565,6 +597,29 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
   if (image_tau)
   {
     image_num_quantities += image_num_frequencies;
+    image_offset_mcscat = image_num_quantities;
+    image_offset_mcscat_ave = image_num_quantities;
+    image_offset_mcscat_ave_weight = image_num_quantities;
+    image_offset_lambda_ave = image_num_quantities;
+    image_offset_emission_ave = image_num_quantities;
+    image_offset_tau_int = image_num_quantities;
+    image_offset_photosphere_int = image_num_quantities;
+    image_offset_crossings = image_num_quantities;
+  }
+  if (image_mcscat)
+  {
+    image_num_quantities += image_num_frequencies;
+    image_offset_mcscat_ave = image_num_quantities;
+    image_offset_mcscat_ave_weight = image_num_quantities;
+    image_offset_lambda_ave = image_num_quantities;
+    image_offset_emission_ave = image_num_quantities;
+    image_offset_tau_int = image_num_quantities;
+    image_offset_photosphere_int = image_num_quantities;
+    image_offset_crossings = image_num_quantities;
+  }
+  if (image_mcscat_ave)
+  {
+    image_num_quantities += 2*image_num_frequencies;
     image_offset_lambda_ave = image_num_quantities;
     image_offset_emission_ave = image_num_quantities;
     image_offset_tau_int = image_num_quantities;
@@ -594,7 +649,8 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
   }
   if (image_photosphere_int)
   {
-    image_num_quantities += image_num_frequencies * CellValues::num_cell_values;
+    //image_num_quantities += image_num_frequencies * (CellValues::num_cell_values+3);
+    image_num_quantities += image_num_frequencies * (CellValues::num_cell_values);
     image_offset_crossings = image_num_quantities;
   }
   if (image_crossings)
@@ -709,6 +765,10 @@ RadiationIntegrator::~RadiationIntegrator()
     rho_v[level].Deallocate();
     cell_values[level].Deallocate();
     scat_err[level].Deallocate();
+    j_i_low[level].Deallocate();
+    alpha_i_low[level].Deallocate();
+    j_i_high[level].Deallocate();
+    alpha_i_high[level].Deallocate();
   }
   delete[] j_i;
   delete[] j_q;
@@ -720,11 +780,21 @@ RadiationIntegrator::~RadiationIntegrator()
   delete[] rho_v;
   delete[] cell_values;
   delete[] scat_err;
+  delete[] j_i_low;
+  delete[] alpha_i_low;
+  delete[] j_i_high;
+  delete[] alpha_i_high;
 
   // Free memory - image data
   for (int level = 0; level <= adaptive_max_level; level++)
+  {
     image[level].Deallocate();
+    image_low[level].Deallocate();
+    image_high[level].Deallocate();
+  }
   delete[] image;
+  delete[] image_low;
+  delete[] image_high;
 
   // Free memory - rendering data
   for (int level = 0; level <= adaptive_max_level; level++)

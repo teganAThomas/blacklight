@@ -206,6 +206,19 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
     if (image_light or image_tau or image_tau_int or image_photosphere_int)
       alpha_i[adaptive_level].Allocate(image_num_frequencies, num_pix,
           geodesic_num_steps[adaptive_level]);
+    
+    if ((image_light or image_emission or image_emission_ave) && opacity_table){
+      j_i_low[adaptive_level].Allocate(image_num_frequencies, num_pix,
+          geodesic_num_steps[adaptive_level]);
+      j_i_high[adaptive_level].Allocate(image_num_frequencies, num_pix,
+          geodesic_num_steps[adaptive_level]);
+    }
+    if ((image_light or image_tau or image_tau_int or image_photosphere_int) && opacity_table){
+      alpha_i_low[adaptive_level].Allocate(image_num_frequencies, num_pix,
+          geodesic_num_steps[adaptive_level]);
+      alpha_i_high[adaptive_level].Allocate(image_num_frequencies, num_pix,
+          geodesic_num_steps[adaptive_level]);
+    }
     if (image_light and image_polarization)
     {
       j_q[adaptive_level].Allocate(image_num_frequencies, num_pix,
@@ -231,6 +244,12 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
     
   }
   j_i[adaptive_level].Zero();
+  if(opacity_table){
+    j_i_low[adaptive_level].Zero();
+    alpha_i_low[adaptive_level].Zero();
+    j_i_high[adaptive_level].Zero();
+    alpha_i_high[adaptive_level].Zero();
+  }
   j_q[adaptive_level].Zero();
   j_v[adaptive_level].Zero();
   alpha_i[adaptive_level].Zero();
@@ -246,14 +265,15 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
   double v_unit = simulation_v_c;
   //double t_unit = 5444097725001.523;
   //double e_unit = t_unit*d_unit;
-  double e_unit = d_unit * Physics::c * Physics::c * v_unit*v_unit;
+  double e_unit = d_unit*v_unit*v_unit*Physics::c*Physics::c;
   std::printf("d_unit = %.5e, v_unit = %.5e, e_unit = %.5e\n",d_unit,v_unit,e_unit);
   //double e_unit = 1.0;
-
+  bool firstTime = true;
   double b_unit = std::sqrt(4.0 * Math::pi * e_unit);
   if(plasma_model==PlasmaModel::one_temp)
   std::cout<<"Warning: you have selected the one_temp electron model. The electron temperature will be calculated as if it were a two temperature simulation but with T_e = T_i."<<std::endl;
-
+  //when do it maria renee way: rho_cgs: 5.853e+21 uu1_sim: 3.002e+00 pgas_cgs: 4.373e+56 T: 9.052e+26 mu*mp/kB: 1.211e-08 pgas: 7.884e+19 rho: 9.483e+05 
+  //rho_cgs: 5.853e+21 uu1_sim: 3.002e+00 pgas_cgs: 4.373e+56 T: 9.052e+26 mu*mp/kB: 1.211e-08 pgas: 7.884e+19 rho: 9.483e+05 
   // Work in parallel
   #pragma omp parallel
   {
@@ -269,6 +289,7 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
     #pragma omp for schedule(static)
     for (int m = 0; m < num_pix; m++)
     {
+       bool firstTime = true;
       int num_steps = sample_num[adaptive_level](m);
       for (int n = 0; n < num_steps; n++)
       {
@@ -297,13 +318,9 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
         double uu3_sim = sample_uu3[adaptive_level](m,n);
         double bb1_sim = sample_bb1[adaptive_level](m,n);
         double bb2_sim = sample_bb2[adaptive_level](m,n);
-        double bb3_sim = sample_bb3[adaptive_level](m,n);
+        double bb3_sim = sample_bb3[adaptive_level](m,n);        
 
         //scale model velocities appropriately
-        uu1_sim *= v_unit;
-        uu2_sim *= v_unit;
-        uu3_sim *= v_unit;
-        //TEGAN: try to understand why I have to multiply v_unit twice!!
         uu1_sim *= v_unit;
         uu2_sim *= v_unit;
         uu3_sim *= v_unit;
@@ -312,7 +329,7 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
         double rho_cgs = rho * d_unit;
         double pgas_cgs = pgas * e_unit;
         double n_cgs = rho_cgs / (plasma_mu * Physics::m_p);
-
+        
         //plasma_ne_ni is set through our input parameters as 1 so basically number density for both is equal everywhere
         double n_e_cgs = n_cgs*plasma_ne_ni;
         double n_i_cgs = n_cgs;
@@ -340,6 +357,7 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
         for (int mu = 0; mu < 4; mu++)
           for (int nu = 0; nu < 4; nu++)
             ucov_sim[mu] += gcov_sim[mu][nu] * ucon_sim[nu];
+        
 
         // Calculate simulation magnetic field
         double bcon_sim[4];
@@ -387,9 +405,7 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
             kb_tt_tot_cgs = plasma_mu * Physics::m_p *pgas_cgs / rho_cgs;
           }
           
-          
           kb_tt_e_cgs = kb_tt_tot_cgs;
-          
           theta_e = kb_tt_e_cgs / (Physics::m_e * Physics::c * Physics::c);
 
         }
@@ -402,6 +418,16 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
           theta_e = 1.0 / 5.0 * (std::sqrt(1.0 + 25.0 * rho_kappa_e_cbrt * rho_kappa_e_cbrt) - 1.0);
           kb_tt_e_cgs = theta_e * Physics::m_e * Physics::c * Physics::c;
         }
+
+        //after all tetrad stuffn: 9147 m:1023 rho_cgs: 4.830e-02 uu1_sim: 3.062e-01 pgas_cgs: 4.015e+12 T: 1.007e+06 mu*mp/kB: 1.211e-08 pgas: 4.015e+16 rho: 4.830e+02 
+        //after all tetrad stuffn: 9148 m:1023 rho_cgs: 4.830e-02 uu1_sim: 3.062e-01 pgas_cgs: 4.015e+12 T: 1.007e+06 mu*mp/kB: 1.211e-08 pgas: 4.015e+16 rho: 4.830e+02 
+        // Electron density from the opacity table's free electrons per atom (Athena++ MC
+        //   table_ne = true): n_e = rho N_free(T_e, rho) / (Abar m_u), clamped to the table's edge
+        //   off its grid. The ion density stays that of the fully ionized mixture.
+        if (opacity_table and p_opacity_table_reader->have_nfree and rho_cgs > 0.0
+            and kb_tt_e_cgs > 0.0 and std::isfinite(kb_tt_e_cgs)){
+              n_e_cgs = p_opacity_table_reader->ElectronDensity(kb_tt_e_cgs / Physics::k_b, rho_cgs);
+            }
 
         // Skip coupling based on cell values
         if ((cut_rho_min >= 0.0 and rho_cgs < cut_rho_min)
@@ -437,8 +463,13 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
           continue;
 
         // Skip coupling if magnetic field vanishes
-        if (bb1_sim == 0.0 and bb2_sim == 0.0 and bb3_sim == 0.0)
+        if (bb1_sim == 0.0 and bb2_sim == 0.0 and bb3_sim == 0.0 and !simulation_hd_only)
           continue;
+
+        if(rho_cgs==0.0){
+          //std::printf("skip! \n");
+          continue;
+        }
 
         // Calculate Jacobian of transformation from simulation to geodesic coordinates
         CoordinateJacobian(x1, x2, x3, jacobian);
@@ -468,10 +499,10 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
         for (int mu = 0; mu < 4; mu++)
           for (int nu = 0; nu < 4; nu++)
             ucov[mu] += gcov[mu][nu] * ucon[nu];
-        double bcov[4] = {};
+        double bcov[4] = {}; 
         for (int mu = 0; mu < 4; mu++)
           for (int nu = 0; nu < 4; nu++)
-            bcov[mu] += gcov[mu][nu] * bcon[nu];
+            bcov[mu] += gcov[mu][nu] * bcon[nu];        
 
         // Calculate orthonormal tetrad
         Tetrad(ucon, ucov, kcon, kcov, bcon, gcov, gcon, tetrad);
@@ -499,10 +530,11 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
         double sin2_theta_b = 1.0 - cos2_theta_b;
         double sin_theta_b = std::sqrt(sin2_theta_b);
         double cos_theta_b = std::sqrt(cos2_theta_b) * (k_b_tet >= 0.0 ? 1.0 : -1.0);
+        
         // Go through frequencies
         for (int l = 0; l < image_num_frequencies; l++)
         {
-          // Calculate orthonormal-frame frequencies
+          //nu_cgs is in the fluid frame freq
           double nu_cgs = 0.0;
           for (int mu = 0; mu < 4; mu++)
             nu_cgs -= kcov[mu] * ucon[mu];//this gives the fluid frame frequency
@@ -511,56 +543,99 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
           double nu_c_cgs = Physics::e * bb_cgs / (2.0 * Math::pi * Physics::m_e * Physics::c);
           double nu_s_cgs = 2.0 / 9.0 * nu_c_cgs * theta_e * theta_e * sin_theta_b;
 
-          //TEGAN: here is the table opacity 
-          double table_opacity_value=0.0;
-          
+          // Two-band (picket-fence) split of the TOPS group opacities
+          //   high band: frequency fraction opacity_w0, absorption alpha_h (lines)
+          //   low band:  fraction 1 - opacity_w0, absorption alpha_l (gaps between lines)
+          // Chosen so that w alpha_h + (1-w) alpha_l = Planck mean (absorption only) and
+          //   [w/alpha_h + (1-w)/alpha_l]^-1 = Rosseland mean (as tabulated, incl. scattering)
+          // Each band emits with its own absorption (Kirchhoff per band); the integrator combines
+          //   I = w I_high + (1-w) I_low. Single-band cells have alpha_h = alpha_l = Planck mean.
           bool default_to_free_free = false;
-          //TEGAN: maybe consider doing the interpolation over temp and density via simulation_sampling
-          if(opacity_table){
-            //if we have NaN frequency, just treat it as blacklight does normally
-            if(nu_cgs != nu_cgs){
+          if (opacity_table)
+          {
+            // If we have NaN frequency, just treat it as blacklight does normally
+            if (nu_cgs != nu_cgs)
               default_to_free_free = true;
-            }else{
-            double log_freq = std::log10(nu_cgs*Physics::h);
-            double log_temp = std::log10(kb_tt_e_cgs/Physics::k_b);
-            double log_rho = std::log10(rho_cgs);
-            if(log_freq < p_opacity_table_reader->fmin || log_freq > p_opacity_table_reader->fmax){
-              default_to_free_free = true;
-            }
-            if(log_temp < p_opacity_table_reader->tmin || log_temp > p_opacity_table_reader->tmax){
-              default_to_free_free = true;
-            }
-            if(log_rho < p_opacity_table_reader->rmin || log_rho > p_opacity_table_reader->rmax){
-              default_to_free_free = true;
-            }
-          
-            if(!default_to_free_free){
-              double xi = (log_rho - p_opacity_table_reader->rmin)/p_opacity_table_reader->dlr;
-              double xj = (log_temp - p_opacity_table_reader->tmin)/p_opacity_table_reader->dlt;
-              double xk = (log_freq - p_opacity_table_reader->fmin)/p_opacity_table_reader->dlf;
-              
-              int i = std::floor(xi);
-              int j = std::floor(xj);
-              int k = std::floor(xk);
+            else
+            {
+              const OpacityTableReader *p_tab = p_opacity_table_reader;
+              double log_freq = std::log10(nu_cgs * Physics::h);
+              double log_temp = std::log10(kb_tt_e_cgs / Physics::k_b);
+              double log_rho = std::log10(rho_cgs);  
 
-              double xd = xi - i;
-              double yd = xj - j;
-              double zd = xk - k;
-              double c00 = p_opacity_table_reader->plan_tab(k,j,i)*(1 - xd) + p_opacity_table_reader->plan_tab(k+1,j,i)*xd;
-              double c01 = p_opacity_table_reader->plan_tab(k,j,i+1)*(1 - xd) + p_opacity_table_reader->plan_tab(k+1,j,i+1)*xd;
-              double c10 = p_opacity_table_reader->plan_tab(k,j+1,i)*(1 - xd) + p_opacity_table_reader->plan_tab(k+1,j+1,i)*xd;
-              double c11 = p_opacity_table_reader->plan_tab(k,j+1,i+1)*(1 - xd) + p_opacity_table_reader->plan_tab(k+1,j+1,i+1)*xd;
-              double c0 = c00*(1 - yd) + c10*yd;
-              double c1 = c01*(1 - yd) + c11*yd;
-              table_opacity_value = c0*(1 - zd) + c1*zd;
+              if (log_freq < p_tab->fmin or log_freq > p_tab->fmax
+                  or log_temp < p_tab->tmin or log_temp > p_tab->tmax
+                  or log_rho < p_tab->rmin or log_rho > p_tab->rmax)
+                default_to_free_free = true;
 
-              alpha_i[adaptive_level](l,m,n)+= table_opacity_value*nu_cgs;
-              
-              double planck_function = 2.0 * Physics::h * nu_cgs * nu_cgs * nu_cgs
-                  / (Physics::c * Physics::c) / std::expm1(Physics::h * nu_cgs / kb_tt_e_cgs);
-              j_i[adaptive_level](l,m,n) += table_opacity_value* planck_function/(nu_cgs*nu_cgs);
+              if (!default_to_free_free)
+              {
+                // Trilinear interpolation in (log nu, log T, log rho)
+                double xi = (log_rho - p_tab->rmin) / p_tab->dlr;
+                double xj = (log_temp - p_tab->tmin) / p_tab->dlt;
+                double xk = (log_freq - p_tab->fmin) / p_tab->dlf;
+                int i = std::min(static_cast<int>(xi), p_tab->num_rho - 2);
+                int j = std::min(static_cast<int>(xj), p_tab->num_temps - 2);
+                int k = std::min(static_cast<int>(xk), p_tab->num_freqs - 2);
+                double fi = xi - i;
+                double fj = xj - j;
+                double fk = xk - k;
+                auto interpolate = [&](const Array<double> &tab)
+                {
+                  double c00 = tab(k,j,i) * (1.0 - fi) + tab(k,j,i+1) * fi;
+                  double c01 = tab(k,j+1,i) * (1.0 - fi) + tab(k,j+1,i+1) * fi;
+                  double c10 = tab(k+1,j,i) * (1.0 - fi) + tab(k+1,j,i+1) * fi;
+                  double c11 = tab(k+1,j+1,i) * (1.0 - fi) + tab(k+1,j+1,i+1) * fi;
+                  double c0 = c00 * (1.0 - fj) + c01 * fj;
+                  double c1 = c10 * (1.0 - fj) + c11 * fj;
+                  return c0 * (1.0 - fk) + c1 * fk;
+                };
+                double alpha_s = 6.652459e-25*n_e_cgs;
+                // Table values were multiplied by rho in the reader, so these are in cm^-1
+                double alpha_p = interpolate(p_tab->plan_tab);  // Planck mean, absorption only
+                //need to have flag about if it's ross_tab or rossabs_tab in order to determine if I should then add scattering opacity back in later
+                double alpha_r = interpolate(p_tab->ross_tab);  // Rosseland mean, without scattering
+
+                // Solve two-band split with fixed w (Shane's two_band(), 'w' closure) using the
+                // table Rosseland mean as is (scattering not subtracted)
+                double alpha_h = alpha_p;
+                double alpha_l = alpha_p;
+                if (alpha_r < alpha_p)
+                {
+                  // w alpha_h^2 + alpha_h (alpha_r (1-2w) - alpha_p) + w alpha_r alpha_p = 0
+                  double w0 = opacity_w0;
+                  double bb = alpha_p - alpha_r * (1.0 - 2.0 * w0);
+                  alpha_h = (bb + std::sqrt(std::max(bb * bb - 4.0 * w0 * w0 * alpha_r * alpha_p,
+                      0.0))) / (2.0 * w0);
+                  alpha_l = (alpha_p - w0 * alpha_h) / (1.0 - w0);
+
+                  // w0 too large for this cell: keep w fixed and preserve the Planck mean rather
+                  // than fall back to a different w
+                  if (alpha_l < 0.0)
+                  {
+                    std::printf("Warning: two-band split failed for cell m=%d n=%d l=%d, "
+                        "alpha_r=%.5e alpha_p=%.5e w0=%.5e\n", m, n, l, alpha_r, alpha_p,
+                        opacity_w0);
+                    alpha_l = 0.0;
+                    alpha_h = alpha_p / w0;
+                  }
+                }
+
+                if (image_light or image_tau or image_tau_int or image_photosphere_int)
+                {
+                  alpha_i_high[adaptive_level](l,m,n) += alpha_h * nu_cgs;
+                  alpha_i_low[adaptive_level](l,m,n) += alpha_l * nu_cgs;
+                }
+                if (image_light or image_emission or image_emission_ave)
+                {
+                  double planck_function = 2.0 * Physics::h * nu_cgs * nu_cgs * nu_cgs
+                      / (Physics::c * Physics::c) / std::expm1(Physics::h * nu_cgs / kb_tt_e_cgs);
+                  
+                  j_i_high[adaptive_level](l,m,n) += alpha_h * planck_function / (nu_cgs * nu_cgs);
+                  j_i_low[adaptive_level](l,m,n) += alpha_l * planck_function / (nu_cgs * nu_cgs);
+                }
+              }
             }
-          }
           }
           double scattering = 0.0;
           double scattering_error = 0.0;
@@ -587,48 +662,63 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
               mid = low - 1;
             }
 
-            //TEGAN:why am i doing it over log10???
             // If the frequency is outside the range of the MC frequencies + delta_nu, then default to no scattering
-            if (mid==0 && (std::log(nu_cgs)+mc_dlf)<std::log(mc_freqs(mid))){
+            if (mid==0 && (std::log10(nu_cgs)+mc_dlf)<std::log10(mc_freqs(mid))){
               scattering = 0.0;
 
               scattering_error = 0.0;
-            }else if(mid==mc_num_freqs-1 && (std::log(nu_cgs)-mc_dlf)>std::log(mc_freqs(mid))){
+            }else if(mid==mc_num_freqs-1 && (std::log10(nu_cgs)-mc_dlf)>std::log10(mc_freqs(mid))){
               scattering = 0.0;
 
               scattering_error = 0.0;
             }else{
               //perform linear interpolation in linear-log space to find scattering value at nu_cgs
-              if(std::log(mc_freqs(mid))==std::log(nu_cgs) || mid==0 || mid==mc_num_freqs-1){
+              if(std::log10(mc_freqs(mid))==std::log10(nu_cgs) || mid==0 || mid==mc_num_freqs-1){
                 scattering = sample_scattering[adaptive_level](m,n,mid)*Physics::sigma_t*n_e_cgs/(nu_cgs*nu_cgs);
 
-                scattering_error = sample_scattering_err[adaptive_level](m,n,mid)*std::pow(Physics::sigma_t*n_e_cgs/(nu_cgs*nu_cgs),2.);
-              }else if(std::log(mc_freqs(mid))<std::log(nu_cgs)){
+                if(mc_error) scattering_error = sample_scattering_err[adaptive_level](m,n,mid)*std::pow(Physics::sigma_t*n_e_cgs/(nu_cgs*nu_cgs),2.);
+              }else if(std::log10(mc_freqs(mid))<std::log10(nu_cgs)){
                 double scattering_low = sample_scattering[adaptive_level](m,n,mid)*Physics::sigma_t*n_e_cgs/(mc_freqs(mid)*mc_freqs(mid));
                 double scattering_high = sample_scattering[adaptive_level](m,n,mid+1)*Physics::sigma_t*n_e_cgs/(mc_freqs(mid+1)*mc_freqs(mid+1));
-                double log_nu_low = std ::log(mc_freqs(mid));
-                double log_nu_high = std::log(mc_freqs(mid+1));
-                double scattering_interp = scattering_low*(log_nu_high-std::log(nu_cgs))/(log_nu_high-log_nu_low) + (scattering_high) * (std::log(nu_cgs) - log_nu_low) / (log_nu_high - log_nu_low);
+                double log_nu_low = std ::log10(mc_freqs(mid));
+                double log_nu_high = std::log10(mc_freqs(mid+1));
+                double scattering_interp = scattering_low*(log_nu_high-std::log10(nu_cgs))/(log_nu_high-log_nu_low) + (scattering_high) * (std::log10(nu_cgs) - log_nu_low) / (log_nu_high - log_nu_low);
                 scattering = scattering_interp;
 
-                scattering_error = sample_scattering_err[adaptive_level](m,n,mid)*std::pow((Physics::sigma_t*n_e_cgs/(mc_freqs(mid)*mc_freqs(mid)))*(log_nu_high-std::log(nu_cgs))/(log_nu_high-log_nu_low),2.) + sample_scattering_err[adaptive_level](m,n,mid+1)*std::pow((Physics::sigma_t*n_e_cgs/(mc_freqs(mid+1)*mc_freqs(mid+1)))* (std::log(nu_cgs) - log_nu_low) / (log_nu_high - log_nu_low),2.);
+                if(mc_error) scattering_error = sample_scattering_err[adaptive_level](m,n,mid)*std::pow((Physics::sigma_t*n_e_cgs/(mc_freqs(mid)*mc_freqs(mid)))*(log_nu_high-std::log10(nu_cgs))/(log_nu_high-log_nu_low),2.) + sample_scattering_err[adaptive_level](m,n,mid+1)*std::pow((Physics::sigma_t*n_e_cgs/(mc_freqs(mid+1)*mc_freqs(mid+1)))* (std::log10(nu_cgs) - log_nu_low) / (log_nu_high - log_nu_low),2.);
               }else{
                 double scattering_low = sample_scattering[adaptive_level](m,n,mid-1)*Physics::sigma_t*n_e_cgs/(mc_freqs(mid-1)*mc_freqs(mid-1));
                 double scattering_high = sample_scattering[adaptive_level](m,n,mid)*Physics::sigma_t*n_e_cgs/(mc_freqs(mid)*mc_freqs(mid));
-                double log_nu_low = std ::log(mc_freqs(mid-1));
-                double log_nu_high = std::log(mc_freqs(mid));
-                double scattering_interp = scattering_low*(log_nu_high-std::log(nu_cgs))/(log_nu_high-log_nu_low) + (scattering_high) * (std::log(nu_cgs) - log_nu_low) / (log_nu_high - log_nu_low);
+                double log_nu_low = std ::log10(mc_freqs(mid-1));
+                double log_nu_high = std::log10(mc_freqs(mid));
+                double scattering_interp = scattering_low*(log_nu_high-std::log10(nu_cgs))/(log_nu_high-log_nu_low) + (scattering_high) * (std::log10(nu_cgs) - log_nu_low) / (log_nu_high - log_nu_low);
                 scattering = scattering_interp;
 
-                scattering_error = sample_scattering_err[adaptive_level](m,n,mid-1)*std::pow((Physics::sigma_t*n_e_cgs/(mc_freqs(mid-1)*mc_freqs(mid-1)))*(log_nu_high-std::log(nu_cgs))/(log_nu_high-log_nu_low),2.) + sample_scattering_err[adaptive_level](m,n,mid)*std::pow((Physics::sigma_t*n_e_cgs/(mc_freqs(mid)*mc_freqs(mid)))* (std::log(nu_cgs) - log_nu_low) / (log_nu_high - log_nu_low),2.);
-               }
+                if(mc_error) scattering_error = sample_scattering_err[adaptive_level](m,n,mid-1)*std::pow((Physics::sigma_t*n_e_cgs/(mc_freqs(mid-1)*mc_freqs(mid-1)))*(log_nu_high-std::log10(nu_cgs))/(log_nu_high-log_nu_low),2.) + sample_scattering_err[adaptive_level](m,n,mid)*std::pow((Physics::sigma_t*n_e_cgs/(mc_freqs(mid)*mc_freqs(mid)))* (std::log10(nu_cgs) - log_nu_low) / (log_nu_high - log_nu_low),2.);
+              }
             }
 
             //Calculate emissivity and absorptivity due to scattering
-            if(scattering!=0.0){
-              alpha_i[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs;
+            //need to include this if statement as we don't want to lie and add scattering in regions outside the sim. domain
+            //NOTE THAT IF THE VALUE NATURALLY OCCURS IN YOUR DOMAIN AND ISN'T 0 THIS COULD BE PROBLEMATIC
+            if(rho_cgs!=fallback_rho){
+              double x = Physics::h*nu_cgs/(Physics::m_e*Physics::c*Physics::c);
+              if(!opacity_table){
+                if(compton){
+                  alpha_i[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs*(1.-2.0*x);
+                }else{
+                  alpha_i[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs;
+                }
+              }
+              //scattering already has the nu_cgs^-2 factored in 
               j_i[adaptive_level](l,m,n) += scattering;
-              scat_err[adaptive_level](l,m,n) = scattering_error;
+              if(opacity_table){
+                j_i_low[adaptive_level](l,m,n) += scattering;
+                j_i_high[adaptive_level](l,m,n) += scattering;
+                alpha_i_low[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs;
+                alpha_i_high[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs;
+              }
+              if(mc_error) scat_err[adaptive_level](l,m,n) += scattering_error;
             }
 
           }
@@ -723,7 +813,7 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
           }
 
           //Calculate thermal free-free emissivities (Rybicki & Lightman, eqn 5.14a)
-          if (plasma_thermal_frac != 0.0 and image_free_free and (!opacity_table || default_to_free_free))
+          if (plasma_thermal_frac != 0.0 and image_free_free and !opacity_table)
           {
            double partA = 8.0*std::pow(Physics::e,6.)/(3.0*Physics::m_e*std::pow(Physics::c,3.));
            double partB = std::sqrt(2.0*Math::pi/(3.0*kb_tt_e_cgs*Physics::m_e));
@@ -731,17 +821,14 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
            //std::printf("j coeff cgs: %e\n", partA*partB*std::sqrt(kb_tt_e_cgs/Physics::k_b));
 
            double coefficient = partA*partB*n_e_cgs*n_i_cgs*std::exp(-Physics::h*nu_cgs/kb_tt_e_cgs)*gaunt_factor;
-           
-           /*double tempx1 = sample_pos[adaptive_level](m,n,1);
-           double tempx2 = sample_pos[adaptive_level](m,n,2);
-           double tempx3 = sample_pos[adaptive_level](m,n,3);
-           ConvertFromCKS(&tempx1, &tempx2, &tempx3);
-           std::ofstream kTFile;
-           kTFile.open("./medianVSmean.csv", std::ios_base::app);
-           kTFile<<kb_tt_e_cgs<<","<<nu_cgs<<","<<coefficient<<std::endl;
-           kTFile.close();*/
             if (image_light or image_emission or image_emission_ave)
+            {
               j_i[adaptive_level](l,m,n) += coefficient/(nu_cgs*nu_cgs);
+              //outside the table there is no line structure: low band matches high band
+              // I don't want to use free-free as a back-up for the opacity table
+              //if (opacity_table)
+              //  j_i_low[adaptive_level](l,m,n) += coefficient/(nu_cgs*nu_cgs);
+            }
 
             if (image_light and image_polarization)
             {
@@ -753,7 +840,7 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
 
           //Calculate thermal free-free absorptivities (Rybicki & Lightman, eqn 5.18a)
           //note: this results in very large absorption for radio wavelengths so the image is even dimmer than without free_free emission
-          if (plasma_thermal_frac != 0.0 and (image_light or image_tau or image_tau_int or image_photosphere_int) and image_free_free and (!opacity_table || default_to_free_free))
+          if (plasma_thermal_frac != 0.0 and (image_light or image_tau or image_tau_int or image_photosphere_int) and image_free_free and !opacity_table)
           {
            double partA = 4*pow(Physics::e,6.)/(3*Physics::m_e*Physics::c*Physics::h);
            double partB = std::sqrt(2.0*Math::pi/(3.0*kb_tt_e_cgs*Physics::m_e));
@@ -764,6 +851,9 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
             //std::printf("alpha coeff cgs: %e\n", partA*partB*std::sqrt(kb_tt_e_cgs/Physics::k_b));
             if (image_light or image_emission or image_emission_ave)
             alpha_i[adaptive_level](l,m,n) += coefficient*nu_cgs;
+            // I don't want to 
+            //if (opacity_table and (image_light or image_tau or image_tau_int or image_photosphere_int))
+            //  alpha_i_low[adaptive_level](l,m,n) += coefficient*nu_cgs;
             if (image_light and image_polarization)
             {
               alpha_q[adaptive_level](l,m,n) += 0.0;
@@ -776,11 +866,11 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
                 and 1.0 / (alpha_i[adaptive_level](l,m,n) * alpha_i[adaptive_level](l,m,n))
                 == std::numeric_limits<double>::infinity())
             {
-              alpha_i[adaptive_level](l,m,n) += 0.0;
+              alpha_i[adaptive_level](l,m,n) = 0.0;
               if (image_light and image_polarization)
               {
-                alpha_q[adaptive_level](l,m,n) += 0.0;
-                alpha_v[adaptive_level](l,m,n) += 0.0;
+                alpha_q[adaptive_level](l,m,n) = 0.0;
+                alpha_v[adaptive_level](l,m,n) = 0.0;
               }
             }
           }
@@ -928,8 +1018,9 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
             rho_v[adaptive_level](l,m,n) +=
                 (1.0 - kappa_rho_frac) * rho_v_low + kappa_rho_frac * rho_v_high;
           }
-        }        
+        }       
       }
+      
     }
   }
 
