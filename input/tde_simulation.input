@@ -38,7 +38,7 @@ opacity_nfree_file = /PellaShared/swd8g/mc_tde_pol/twoband_991_1e10/tops_rossabs
 
 
 mc_input = true
-mc_file = /PellaShared/kcu8rf/mc_tde_scat/mctde.out3.00000.athdf
+mc_file = /PellaShared/kcu8rf/mc_tde_scat/mean_scattering.athdf
 mc_freq_file = /PellaShared/kcu8rf/mc_tde_scat/sourceterm_frequencies.txt
 compton = true
 stimulated_compton = false
