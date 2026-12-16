@@ -206,6 +206,7 @@ struct RadiationIntegrator
 
   // Flag for tracking function calls
   bool first_time = true;
+  bool pixel_alloc_needed = true;  // per-pixel arrays must be (re)allocated at root level
 
   // Geometry data
   double bh_m;
@@ -223,6 +224,9 @@ struct RadiationIntegrator
   // Limiter data
   const double theta_e_zero = 0.01;
   const double delta_tau_max = 100.0;
+
+  // Split data
+  bool split_on = false;
 
   // Camera data
   double camera_x[4];
@@ -356,8 +360,10 @@ struct RadiationIntegrator
   double kappa_rho_v_low_a, kappa_rho_v_low_b;
   double kappa_rho_v_high_a, kappa_rho_v_high_b;
 
-  // External function
+  // External functions
   bool Integrate(int snapshot, double *p_time_sample, double *p_time_image, double *p_time_render);
+  void SetSplitBlock(const GeodesicIntegrator *p_geodesic_integrator);
+  void FreePixelData();
 
   // Internal functions - sample_checkpoint.cpp
   void SaveSampling();

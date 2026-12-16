@@ -418,6 +418,12 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
   }
   camera_num_pix = p_geodesic_integrator->camera_num_pix;
 
+  // Copy split data
+  split_on = p_geodesic_integrator->split_on;
+  if (split_on and model_type == ModelType::simulation
+      and (checkpoint_sample_save or checkpoint_sample_load))
+    throw BlacklightException("Cannot use sample checkpoints with split_block_size.");
+
   // Make shallow copies of camera arrays
   camera_loc = p_geodesic_integrator->camera_loc;
   camera_pos = p_geodesic_integrator->camera_pos;
@@ -665,7 +671,7 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
     linear_root_blocks = camera_resolution / adaptive_block_size;
     block_num_pix = adaptive_block_size * adaptive_block_size;
     block_counts = new int[adaptive_max_level+1];
-    block_counts[0] = linear_root_blocks * linear_root_blocks;
+    block_counts[0] = 1;  // each split block is a single root-level adaptive block
     refinement_flags = new Array<bool>[adaptive_max_level+1];
     refinement_flags[0].Allocate(block_counts[0]);
     image_blocks = new Array<double>[num_threads];
@@ -860,7 +866,7 @@ bool RadiationIntegrator::Integrate(int snapshot, double *p_time_sample, double 
       if (checkpoint_sample_save)
         SaveSampling();
     }
-    else if (slow_light_on)
+    else if (slow_light_on or pixel_alloc_needed)
       CalculateSimulationSampling(snapshot);
     SampleSimulation();
     time_sample_end = omp_get_wtime();
@@ -908,12 +914,81 @@ bool RadiationIntegrator::Integrate(int snapshot, double *p_time_sample, double 
     adaptive_level++;
   time_refine_end = omp_get_wtime();
 
-  // Update first time flag
+  // Update first time flags
   first_time = false;
+  pixel_alloc_needed = false;
 
   // Calculate elapsed time
   *p_time_sample += time_sample_end - time_sample_start;
   *p_time_image += time_image_end - time_image_start + time_refine_end - time_refine_start;
   *p_time_render += time_render_end - time_render_start;
   return adaptive_complete;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Function for preparing to integrate a new split block of pixels
+// Inputs:
+//   p_geodesic_integrator: pointer to object that has just had SetSplitBlock() called
+// Outputs: (none)
+// Notes:
+//   Frees all per-pixel sample, coefficient, image, and rendering data from the previous block.
+//   Grid data (shallow copies of the simulation data) are kept, so the simulation is only read once.
+//   Must be called after GeodesicIntegrator::SetSplitBlock() and before Integrate().
+void RadiationIntegrator::SetSplitBlock(const GeodesicIntegrator *p_geodesic_integrator)
+{
+  FreePixelData();
+  camera_num_pix = p_geodesic_integrator->camera_num_pix;
+  adaptive_level = 0;
+  return;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Function for freeing all per-pixel data
+// Inputs: (none)
+// Outputs: (none)
+// Notes:
+//   Arrays will be reallocated at the appropriate size on the next call to Integrate().
+void RadiationIntegrator::FreePixelData()
+{
+  for (int level = 0; level <= adaptive_max_level; level++)
+  {
+    sample_inds[level].Deallocate();
+    sample_fracs[level].Deallocate();
+    sample_nan[level].Deallocate();
+    sample_cut[level].Deallocate();
+    sample_fallback[level].Deallocate();
+    sample_rho[level].Deallocate();
+    sample_pgas[level].Deallocate();
+    sample_kappa[level].Deallocate();
+    sample_uu1[level].Deallocate();
+    sample_uu2[level].Deallocate();
+    sample_uu3[level].Deallocate();
+    sample_bb1[level].Deallocate();
+    sample_bb2[level].Deallocate();
+    sample_bb3[level].Deallocate();
+    sample_scattering[level].Deallocate();
+    sample_scattering_err[level].Deallocate();
+    j_i[level].Deallocate();
+    j_q[level].Deallocate();
+    j_v[level].Deallocate();
+    alpha_i[level].Deallocate();
+    alpha_q[level].Deallocate();
+    alpha_v[level].Deallocate();
+    rho_q[level].Deallocate();
+    rho_v[level].Deallocate();
+    cell_values[level].Deallocate();
+    scat_err[level].Deallocate();
+    j_i_low[level].Deallocate();
+    j_i_high[level].Deallocate();
+    alpha_i_low[level].Deallocate();
+    alpha_i_high[level].Deallocate();
+    image[level].Deallocate();
+    image_low[level].Deallocate();
+    image_high[level].Deallocate();
+    render[level].Deallocate();
+  }
+  pixel_alloc_needed = true;
+  return;
 }

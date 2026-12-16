@@ -73,6 +73,9 @@ struct GeodesicIntegrator
   int adaptive_max_level;
   int adaptive_block_size;
 
+  // Input data - split (memory-limited) parameters
+  int split_block_size;
+
   // Geometry data
   double bh_m;
   double bh_a;
@@ -80,7 +83,9 @@ struct GeodesicIntegrator
   double r_terminate;
 
   // Camera data
-  int camera_num_pix;
+  int camera_num_pix;       // number of root-level pixels in current split block (whole image if
+                            //     splitting is off)
+  int camera_num_pix_full;  // number of root-level pixels in whole image
   double cam_x[4];
   double u_con[4], u_cov[4];
   double norm_con[4], norm_con_c[4];
@@ -112,9 +117,20 @@ struct GeodesicIntegrator
   int *block_counts;
   Array<bool> *refinement_flags;
 
+  // Split data
+  bool split_on;           // flag indicating image is processed one block of pixels at a time
+  int split_linear_blocks; // number of split blocks along each side of image
+  int split_num_blocks;    // total number of split blocks
+  int split_block;         // index of current split block
+  int split_resolution;    // number of root-level pixels along each side of current split block
+  int split_pix_u0;        // horizontal root-level pixel offset of current split block
+  int split_pix_v0;        // vertical root-level pixel offset of current split block
+
   // External functions
   double Integrate();
   double AddGeodesics(const RadiationIntegrator *p_radiation_integrator);
+  void SetSplitBlock(int block);
+  void FreePixelData();
 
   // Internal functions - geodesic_checkpoint.cpp
   void SaveGeodesics();

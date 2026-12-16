@@ -19,6 +19,9 @@
 // Notes:
 //   Allocates and initializes camera_pos[0], camera_dir[0], image_frequencies, and
 //       momentum_factors[0].
+//   Only pixels in the current split block (split_pix_u0, split_pix_v0, split_resolution) are
+//       initialized; this is the whole image when splitting is off.
+//   Leaves image_frequencies untouched if already allocated.
 //   Neglects spacetime curvature at camera location.
 //   Symbols:
 //     n: unit outward normal
@@ -26,26 +29,29 @@
 //     v: unit up vector
 void GeodesicIntegrator::InitializeCamera()
 {
-  // Calculate ideal image frequencies
-  image_frequencies.Allocate(image_num_frequencies);
-  if (image_num_frequencies == 1)
-    image_frequencies(0) = image_frequency;
-  else
+  // Calculate ideal image frequencies (only once, since other objects hold shallow copies)
+  if (not image_frequencies.allocated)
   {
-    image_frequencies(0) = image_frequency_start;
-    image_frequencies(image_num_frequencies-1) = image_frequency_end;
-    for (int l = 1; l < image_num_frequencies - 1; l++)
+    image_frequencies.Allocate(image_num_frequencies);
+    if (image_num_frequencies == 1)
+      image_frequencies(0) = image_frequency;
+    else
     {
-      double frac = static_cast<double>(l) / static_cast<double>(image_num_frequencies - 1);
-      if (image_frequency_spacing == FrequencySpacing::lin_freq)
-        image_frequencies(l) =
-            image_frequency_start + frac * (image_frequency_end - image_frequency_start);
-      else if (image_frequency_spacing == FrequencySpacing::lin_wave)
-        image_frequencies(l) = 1.0 / (1.0 / image_frequency_start
-            + frac * (1.0 / image_frequency_end - 1.0 / image_frequency_start));
-      else if (image_frequency_spacing == FrequencySpacing::log)
-        image_frequencies(l) = std::exp(std::log(image_frequency_start)
-            + frac * std::log(image_frequency_end / image_frequency_start));
+      image_frequencies(0) = image_frequency_start;
+      image_frequencies(image_num_frequencies-1) = image_frequency_end;
+      for (int l = 1; l < image_num_frequencies - 1; l++)
+      {
+        double frac = static_cast<double>(l) / static_cast<double>(image_num_frequencies - 1);
+        if (image_frequency_spacing == FrequencySpacing::lin_freq)
+          image_frequencies(l) =
+              image_frequency_start + frac * (image_frequency_end - image_frequency_start);
+        else if (image_frequency_spacing == FrequencySpacing::lin_wave)
+          image_frequencies(l) = 1.0 / (1.0 / image_frequency_start
+              + frac * (1.0 / image_frequency_end - 1.0 / image_frequency_start));
+        else if (image_frequency_spacing == FrequencySpacing::log)
+          image_frequencies(l) = std::exp(std::log(image_frequency_start)
+              + frac * std::log(image_frequency_end / image_frequency_start));
+      }
     }
   }
 
@@ -390,8 +396,8 @@ void GeodesicIntegrator::InitializeCamera()
     #pragma omp parallel for schedule(static)
     for (int m = 0; m < camera_num_pix; m++)
     {
-      int m2 = m / camera_resolution;
-      int m1 = m % camera_resolution;
+      int m2 = split_pix_v0 + m / split_resolution;
+      int m1 = split_pix_u0 + m % split_resolution;
       double u_ind = (m1 - camera_resolution / 2.0 + 0.5) / camera_resolution;
       double v_ind = (m2 - camera_resolution / 2.0 + 0.5) / camera_resolution;
       SetPixelPlane(u_ind, v_ind, m, camera_pos[0], camera_dir[0], momentum_factors[0]);
@@ -404,8 +410,8 @@ void GeodesicIntegrator::InitializeCamera()
     #pragma omp parallel for schedule(static)
     for (int m = 0; m < camera_num_pix; m++)
     {
-      int m2 = m / camera_resolution;
-      int m1 = m % camera_resolution;
+      int m2 = split_pix_v0 + m / split_resolution;
+      int m1 = split_pix_u0 + m % split_resolution;
       double u_ind = (m1 - camera_resolution / 2.0 + 0.5) / camera_resolution;
       double v_ind = (m2 - camera_resolution / 2.0 + 0.5) / camera_resolution;
       SetPixelPinhole(u_ind, v_ind, m, camera_pos[0], camera_dir[0], momentum_factors[0]);

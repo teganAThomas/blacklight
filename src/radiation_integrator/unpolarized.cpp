@@ -31,19 +31,21 @@
 //       light in image[adaptive_level] to opacity_w0 I_high + (1 - opacity_w0) I_low.
 //   Deallocates j_i[adaptive_level] and alpha_i[adaptive_level] if adaptive_level > 0.
 //   Deallocates cell_values[adaptive_level] if render_num_images <= 0 and adaptive_level > 0.
+//   Deallocates sample_uu1[adaptive_level], sample_uu2[adaptive_level], and
+//       sample_uu3[adaptive_level] at any level if image_mcscat_ave == true.
 void RadiationIntegrator::IntegrateUnpolarizedRadiation()
 {
   // Allocate image array
   int num_pix = camera_num_pix;
   if (adaptive_level > 0)
     num_pix = block_counts[adaptive_level] * block_num_pix;
-  if (first_time or adaptive_level > 0)
+  if (pixel_alloc_needed or adaptive_level > 0)
     image[adaptive_level].Allocate(image_num_quantities, num_pix);
   image[adaptive_level].Zero();
   bool two_band = opacity_table and image_light;
   if (two_band)
   {
-    if (first_time or adaptive_level > 0){
+    if (pixel_alloc_needed or adaptive_level > 0){
       image_low[adaptive_level].Allocate(image_num_frequencies, num_pix);
       image_high[adaptive_level].Allocate(image_num_frequencies, num_pix);
     }
@@ -108,13 +110,12 @@ void RadiationIntegrator::IntegrateUnpolarizedRadiation()
           double gcon[4][4];
           double jacobian[4][4];
 
+
+          double nu_cgs = 0.0;
+          if(image_mcscat_ave){
           double uu1_sim = sample_uu1[adaptive_level](m,n);
           double uu2_sim = sample_uu2[adaptive_level](m,n);
           double uu3_sim = sample_uu3[adaptive_level](m,n);
-          double bb1_sim = sample_bb1[adaptive_level](m,n);
-          double bb2_sim = sample_bb2[adaptive_level](m,n);
-          double bb3_sim = sample_bb3[adaptive_level](m,n);      
-
 
           // Calculate simulation metric
           CovariantSimulationMetric(x1, x2, x3, gcov_sim);
@@ -144,11 +145,10 @@ void RadiationIntegrator::IntegrateUnpolarizedRadiation()
               ucon[mu] += jacobian[mu][nu] * ucon_sim[nu];
 
 
-          double nu_cgs = 0.0;
           for (int mu = 0; mu < 4; mu++)
             nu_cgs -= kcov[mu] * ucon[mu];//this gives the fluid frame frequency
           nu_cgs *= image_frequencies(l) * momentum_factors[adaptive_level](m);
-
+          }
 
           double j = std::numeric_limits<double>::quiet_NaN();
           double j_low = std::numeric_limits<double>::quiet_NaN();
@@ -477,6 +477,14 @@ void RadiationIntegrator::IntegrateUnpolarizedRadiation()
       cell_values[adaptive_level].Deallocate();
     if(mc_error)
       scat_err[adaptive_level].Deallocate();
+  }
+
+  // Free simulation velocities, which CalculateSimulationCoefficients() kept only for use above
+  if (image_mcscat_ave)
+  {
+    sample_uu1[adaptive_level].Deallocate();
+    sample_uu2[adaptive_level].Deallocate();
+    sample_uu3[adaptive_level].Deallocate();
   }
   return;
 }

@@ -131,8 +131,40 @@ GeodesicIntegrator::GeodesicIntegrator(const InputReader *p_input_reader)
   else if (ray_terminate == RayTerminate::absolute)
     r_terminate = ray_factor;
 
+  // Copy split parameters
+  // Adaptive ray tracing always splits, with each split block being exactly one root-level
+  // adaptive block, so that only one block's geodesics (at all levels) are in memory at once.
+  split_block_size = p_input_reader->split_block_size.value();
+  if (split_block_size < 0)
+    throw BlacklightException("Must have nonnegative split_block_size.");
+  if (adaptive_max_level > 0)
+  {
+    if (split_block_size != 0 and split_block_size != adaptive_block_size)
+      BlacklightWarning("Adaptive ray tracing splits image into adaptive blocks; "
+          "ignoring split_block_size.");
+    split_block_size = adaptive_block_size;
+  }
+  split_on = split_block_size > 0 and split_block_size < camera_resolution;
+  if (split_on)
+  {
+    if (camera_resolution % split_block_size != 0)
+      throw BlacklightException("Must have split_block_size divide camera_resolution.");
+    if (checkpoint_geodesic_save or checkpoint_geodesic_load)
+      throw BlacklightException("Cannot use geodesic checkpoints with split blocks "
+          "(split_block_size > 0 or adaptive_max_level > 0).");
+  }
+
   // Calculate number of pixels
-  camera_num_pix = camera_resolution * camera_resolution;
+  camera_num_pix_full = camera_resolution * camera_resolution;
+  camera_num_pix = camera_num_pix_full;
+
+  // Prepare bookkeeping for splitting image into blocks (single block covering image if off)
+  split_resolution = split_on ? split_block_size : camera_resolution;
+  split_linear_blocks = camera_resolution / split_resolution;
+  split_num_blocks = split_linear_blocks * split_linear_blocks;
+  split_block = 0;
+  split_pix_u0 = 0;
+  split_pix_v0 = 0;
 
   // Allocate space for camera data
   camera_loc = new Array<int>[adaptive_max_level+1];
@@ -155,13 +187,9 @@ GeodesicIntegrator::GeodesicIntegrator(const InputReader *p_input_reader)
   {
     linear_root_blocks = camera_resolution / adaptive_block_size;
     block_num_pix = adaptive_block_size * adaptive_block_size;
-    camera_loc[0].Allocate(linear_root_blocks * linear_root_blocks, 2);
-    for (int block_v = 0, block = 0; block_v < linear_root_blocks; block_v++)
-      for (int block_u = 0; block_u < linear_root_blocks; block_u++, block++)
-      {
-        camera_loc[0](block,0) = block_v;
-        camera_loc[0](block,1) = block_u;
-      }
+    camera_loc[0].Allocate(1, 2);  // single root block per split block; see SetSplitBlock()
+    camera_loc[0](0,0) = 0;
+    camera_loc[0](0,1) = 0;
   }
 }
 
@@ -192,6 +220,70 @@ GeodesicIntegrator::~GeodesicIntegrator()
   delete[] sample_pos;
   delete[] sample_dir;
   delete[] sample_len;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Function for selecting which block of pixels subsequent calls to Integrate() will compute
+// Inputs:
+//   block: index (starting at 0, raster order from bottom-left) of split block
+// Outputs: (none)
+// Notes:
+//   Frees all per-pixel data from any previously computed block.
+//   Sets camera_num_pix, split_block, split_pix_u0, and split_pix_v0.
+//   If adaptive ray tracing is on, the split block is exactly one root-level adaptive block, and
+//       camera_loc[0] is set to its location in whole-image block coordinates.
+//   Does nothing beyond freeing data if splitting is off and block is 0.
+void GeodesicIntegrator::SetSplitBlock(int block)
+{
+  // Free memory from previous block
+  FreePixelData();
+
+  // Locate block
+  if (block < 0 or block >= split_num_blocks)
+    throw BlacklightException("Invalid split block index.");
+  split_block = block;
+  split_pix_v0 = block / split_linear_blocks * split_resolution;
+  split_pix_u0 = block % split_linear_blocks * split_resolution;
+  camera_num_pix = split_resolution * split_resolution;
+
+  // Record location of the root-level adaptive block that is this split block
+  if (adaptive_max_level > 0)
+  {
+    camera_loc[0](0,0) = split_pix_v0 / adaptive_block_size;
+    camera_loc[0](0,1) = split_pix_u0 / adaptive_block_size;
+  }
+  return;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Function for freeing all per-pixel camera and geodesic data
+// Inputs: (none)
+// Outputs: (none)
+// Notes:
+//   Keeps image_frequencies and camera_loc[0], which other objects reference.
+//   Used when processing the image one split block at a time, so only one block's geodesics are
+//       ever held in memory.
+void GeodesicIntegrator::FreePixelData()
+{
+  for (int level = 0; level <= adaptive_max_level; level++)
+  {
+    if (level > 0)
+      camera_loc[level].Deallocate();
+    camera_pos[level].Deallocate();
+    camera_dir[level].Deallocate();
+    momentum_factors[level].Deallocate();
+    sample_flags[level].Deallocate();
+    sample_num[level].Deallocate();
+    sample_pos[level].Deallocate();
+    sample_dir[level].Deallocate();
+    sample_len[level].Deallocate();
+  }
+  geodesic_pos.Deallocate();
+  geodesic_dir.Deallocate();
+  geodesic_len.Deallocate();
+  return;
 }
 
 //--------------------------------------------------------------------------------------------------

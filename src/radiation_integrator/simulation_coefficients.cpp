@@ -47,9 +47,11 @@
 //   Tetrad is chosen such that j_U, alpha_U, rho_U = 0.
 //   Deallocates sample_cut[adaptive_level], sample_rho[adaptive_level],
 //       sample_pgas[adaptive_level], and sample_kappa[adaptive_level] if adaptive_level > 0.
-//   Dealllocates sample_uu1[adaptive_level], sample_uu2[adaptive_level],
-//       sample_uu3[adaptive_level], sample_bb1[adaptive_level], sample_bb2[adaptive_level], and
+//   Deallocates sample_bb1[adaptive_level], sample_bb2[adaptive_level], and
 //       sample_bb3[adaptive_level] if image_polarization == false and adaptive_level > 0.
+//   Deallocates sample_uu1[adaptive_level], sample_uu2[adaptive_level], and
+//       sample_uu3[adaptive_level] at any level unless image_mcscat_ave == true or polarized light
+//       is being integrated.
 void RadiationIntegrator::CalculateSimulationCoefficients()
 {
   // Precalculate power-law values (M 38-42)
@@ -198,7 +200,7 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
   int num_pix = camera_num_pix;
   if (adaptive_level > 0)
     num_pix = block_counts[adaptive_level] * block_num_pix;
-  if (first_time or adaptive_level > 0)
+  if (pixel_alloc_needed or adaptive_level > 0)
   {
     if (image_light or image_emission or image_emission_ave)
       j_i[adaptive_level].Allocate(image_num_frequencies, num_pix,
@@ -266,12 +268,12 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
   //double t_unit = 5444097725001.523;
   //double e_unit = t_unit*d_unit;
   double e_unit = d_unit*v_unit*v_unit*Physics::c*Physics::c;
-  std::printf("d_unit = %.5e, v_unit = %.5e, e_unit = %.5e\n",d_unit,v_unit,e_unit);
+  //std::printf("d_unit = %.5e, v_unit = %.5e, e_unit = %.5e\n",d_unit,v_unit,e_unit);
   //double e_unit = 1.0;
   bool firstTime = true;
   double b_unit = std::sqrt(4.0 * Math::pi * e_unit);
-  if(plasma_model==PlasmaModel::one_temp)
-  std::cout<<"Warning: you have selected the one_temp electron model. The electron temperature will be calculated as if it were a two temperature simulation but with T_e = T_i."<<std::endl;
+  //if(plasma_model==PlasmaModel::one_temp)
+  //std::cout<<"Warning: you have selected the one_temp electron model. The electron temperature will be calculated as if it were a two temperature simulation but with T_e = T_i."<<std::endl;
   //when do it maria renee way: rho_cgs: 5.853e+21 uu1_sim: 3.002e+00 pgas_cgs: 4.373e+56 T: 9.052e+26 mu*mp/kB: 1.211e-08 pgas: 7.884e+19 rho: 9.483e+05 
   //rho_cgs: 5.853e+21 uu1_sim: 3.002e+00 pgas_cgs: 4.373e+56 T: 9.052e+26 mu*mp/kB: 1.211e-08 pgas: 7.884e+19 rho: 9.483e+05 
   // Work in parallel
@@ -1033,13 +1035,21 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
     sample_kappa[adaptive_level].Deallocate();
     if (image_light and not image_polarization)
     {
-      sample_uu1[adaptive_level].Deallocate();
-      sample_uu2[adaptive_level].Deallocate();
-      sample_uu3[adaptive_level].Deallocate();
       sample_bb1[adaptive_level].Deallocate();
       sample_bb2[adaptive_level].Deallocate();
       sample_bb3[adaptive_level].Deallocate();
     }
+  }
+
+  // Free simulation velocities (at all levels) unless a later integration step still needs them:
+  //   IntegrateUnpolarizedRadiation() uses them if image_mcscat_ave, and frees them itself;
+  //   IntegratePolarizedRadiation() uses them if image_light and image_polarization.
+  // SampleSimulation() reallocates them whenever they are not allocated.
+  if (not image_mcscat_ave and not (image_light and image_polarization))
+  {
+    sample_uu1[adaptive_level].Deallocate();
+    sample_uu2[adaptive_level].Deallocate();
+    sample_uu3[adaptive_level].Deallocate();
   }
   return;
 }

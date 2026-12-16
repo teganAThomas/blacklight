@@ -28,7 +28,7 @@ void RadiationIntegrator::CalculateFormulaCoefficients()
   int num_pix = camera_num_pix;
   if (adaptive_level > 0)
     num_pix = block_counts[adaptive_level] * block_num_pix;
-  if (first_time or adaptive_level > 0)
+  if (pixel_alloc_needed or adaptive_level > 0)
   {
     j_i[adaptive_level].Allocate(image_num_frequencies, num_pix,
         geodesic_num_steps[adaptive_level]);

@@ -42,88 +42,43 @@ bool RadiationIntegrator::CheckAdaptiveRefinement()
     // Determine thread number
     int thread = omp_get_thread_num();
 
-    // Go through blocks at root level
-    if (adaptive_level == 0)
+    // Go through blocks at current level
+    // Root level holds a single block (the current split block), whose pixels are stored in the
+    // same order as any refined block, so all levels are handled identically.
+    #pragma omp for schedule(static)
+    for (int block = 0; block < block_counts[adaptive_level]; block++)
     {
-      #pragma omp for schedule(static)
-      for (int block = 0; block < block_counts[0]; block++)
+      // Check forced refinement
+      if (adaptive_num_regions > 0)
       {
-        // Check forced refinement
-        if (adaptive_num_regions > 0)
-        {
-          double y = ((camera_loc[0](block,0) + 0.5) / linear_num_blocks - 0.5)
-              * camera_width;
-          double x = ((camera_loc[0](block,1) + 0.5) / linear_num_blocks - 0.5)
-              * camera_width;
-          refinement_flags[0](block) = false;
-          for (int n_r = 0; n_r < adaptive_num_regions; n_r++)
-            if (0 < adaptive_region_levels[n_r] and x > adaptive_region_x_min_vals[n_r]
-                and x < adaptive_region_x_max_vals[n_r] and y > adaptive_region_y_min_vals[n_r]
-                and y < adaptive_region_y_max_vals[n_r])
-            {
-              refinement_flags[0](block) = true;
-              break;
-            }
-          if (refinement_flags[0](block))
-            continue;
-        }
-
-        // Check remaining refinement conditions
-        int s_full_start = adaptive_frequency_num
-            * (model_type == ModelType::simulation and image_polarization ? 4 : 1);
-        int s_full_end =
-            s_full_start + (model_type == ModelType::simulation and image_polarization ? 4 : 1);
-        int j_full_start = block / linear_root_blocks * adaptive_block_size;
-        int i_full_start = block % linear_root_blocks * adaptive_block_size;
-        for (int s = 0, s_full = s_full_start; s_full < s_full_end; s++, s_full++)
-          for (int j = 0, j_full = j_full_start; j < adaptive_block_size; j++, j_full++)
-            for (int i = 0, i_full = i_full_start; i < adaptive_block_size; i++, i_full++)
-            {
-              int m = j_full * camera_resolution + i_full;
-              image_blocks[thread](s,j,i) = image[0](s_full,m);
-            }
-        refinement_flags[0](block) = EvaluateBlock(thread);
+        double y = ((camera_loc[adaptive_level](block,0) + 0.5) / linear_num_blocks - 0.5)
+            * camera_width;
+        double x = ((camera_loc[adaptive_level](block,1) + 0.5) / linear_num_blocks - 0.5)
+            * camera_width;
+        refinement_flags[adaptive_level](block) = false;
+        for (int n_r = 0; n_r < adaptive_num_regions; n_r++)
+          if (adaptive_level < adaptive_region_levels[n_r] and x > adaptive_region_x_min_vals[n_r]
+              and x < adaptive_region_x_max_vals[n_r] and y > adaptive_region_y_min_vals[n_r]
+              and y < adaptive_region_y_max_vals[n_r])
+          {
+            refinement_flags[adaptive_level](block) = true;
+            break;
+          }
+        if (refinement_flags[adaptive_level](block))
+          continue;
       }
-    }
 
-    // Go through blocks beyond root level
-    else
-    {
-      #pragma omp for schedule(static)
-      for (int block = 0; block < block_counts[adaptive_level]; block++)
-      {
-        // Check forced refinement
-        if (adaptive_num_regions > 0)
-        {
-          double y = ((camera_loc[adaptive_level](block,0) + 0.5) / linear_num_blocks - 0.5)
-              * camera_width;
-          double x = ((camera_loc[adaptive_level](block,1) + 0.5) / linear_num_blocks - 0.5)
-              * camera_width;
-          refinement_flags[adaptive_level](block) = false;
-          for (int n_r = 0; n_r < adaptive_num_regions; n_r++)
-            if (adaptive_level < adaptive_region_levels[n_r] and x > adaptive_region_x_min_vals[n_r]
-                and x < adaptive_region_x_max_vals[n_r] and y > adaptive_region_y_min_vals[n_r]
-                and y < adaptive_region_y_max_vals[n_r])
-            {
-              refinement_flags[adaptive_level](block) = true;
-              break;
-            }
-          if (refinement_flags[adaptive_level](block))
-            continue;
-        }
-
-        // Check remaining refinement conditions
-        int s_full_start = adaptive_frequency_num
-            * (model_type == ModelType::simulation and image_polarization ? 4 : 1);
-        int s_full_end =
-            s_full_start + (model_type == ModelType::simulation and image_polarization ? 4 : 1);
-        int m_start = block * block_num_pix;
-        for (int s = 0, s_full = s_full_start; s_full < s_full_end; s++, s_full++)
-          for (int j = 0, m = m_start; j < adaptive_block_size; j++)
-            for (int i = 0; i < adaptive_block_size; i++, m++)
-              image_blocks[thread](s,j,i) = image[adaptive_level](s_full,m);
-        refinement_flags[adaptive_level](block) = EvaluateBlock(thread);
-      }
+      // Check remaining refinement conditions
+      int s_full_start = adaptive_frequency_num
+          * (model_type == ModelType::simulation and image_polarization ? 4 : 1);
+      int s_full_end =
+          s_full_start + (model_type == ModelType::simulation and image_polarization ? 4 : 1);
+      int m_start = block * block_num_pix;
+      for (int s = 0, s_full = s_full_start; s_full < s_full_end; s++, s_full++)
+        for (int j = 0, m = m_start; j < adaptive_block_size; j++)
+          for (int i = 0; i < adaptive_block_size; i++, m++)
+            image_blocks[thread](s,j,i) = image[adaptive_level](s_full,m);
+      refinement_flags[adaptive_level](block) = EvaluateBlock(thread);
     }
 
     // Calculate number of blocks needed for next level

@@ -415,6 +415,12 @@ void InputReader::AssignInputVal(std::string key,std::string val){
       adaptive_max_level = std::stoi(val);
     else if (key == "adaptive_block_size")
       adaptive_block_size = std::stoi(val);
+
+    // Store split (memory-limited) parameters
+    else if (key == "split_block_size")
+      split_block_size = std::stoi(val);
+    else if (key == "split_output_interval")
+      split_output_interval = std::stoi(val);
     else if (key == "adaptive_frequency_num")
       adaptive_frequency_num = std::stoi(val);
     else if (key == "adaptive_val_cut")
@@ -545,6 +551,8 @@ void InputReader::AssignInputVal(std::string key,std::string val){
 
 void InputReader::SetDefaults(){
   mc_error = false;
+  split_block_size = 0;
+  split_output_interval = 0;  // automatic
   
 }
 

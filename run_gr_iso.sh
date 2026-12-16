@@ -31,10 +31,7 @@ PLOT_SCRIPT="./scripts/plot_spectra.py"
 FALLBACK_OUTPUT_DIR="./tests"
 
 INPUTS=(
-    "example_isoth.input"
     "example_isoth_gr.input"
-    "example_mc_thom_isoth_gr.input"
-    "example_mc_comp_isoth_gr.input"
 )
 
 # Blackbody temperature (K) and radius (cm) for each case, passed through to

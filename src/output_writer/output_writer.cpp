@@ -1,12 +1,13 @@
 // Blacklight output writer
 
 // C++ headers
-#include <cstdio>    // snprintf
+#include <cstdio>    // rename, snprintf
 #include <fstream>   // ofstream
 #include <ios>       // ios_base
 #include <optional>  // optional
 #include <sstream>   // ostringstream
 #include <string>    // stoi, string
+#include <vector>    // vector
 
 // Blacklight headers
 #include "output_writer.hpp"
@@ -16,6 +17,132 @@
 #include "../radiation_integrator/radiation_integrator.hpp"  // RadiationIntegrator
 #include "../utils/array.hpp"                                // Array
 #include "../utils/exceptions.hpp"                           // BlacklightException
+
+//--------------------------------------------------------------------------------------------------
+
+// Helpers for assembling whole-image arrays from split blocks
+// Notes:
+//   Arrays are viewed as (outer, pixel, inner), where either inner = 1 (pixel is the innermost
+//       dimension, as in image and render arrays) or outer = 1 (pixel is the outermost dimension,
+//       as in camera_loc, camera_pos, and camera_dir arrays).
+namespace
+{
+
+// Copy root-level pixels of one split block into their places in a whole-image array
+// Inputs:
+//   src: block array, with split_resolution^2 pixels in block raster order
+//   pixels_innermost: flag indicating pixel is innermost (true) or outermost (false) dimension
+//   num_pix_full: number of pixels in whole image
+//   resolution: number of pixels along each side of whole image
+//   split_resolution: number of pixels along each side of split block
+//   u0, v0: horizontal and vertical pixel offsets of split block in whole image
+// Outputs:
+//   full: whole-image array, allocated and NaN-filled first if needed
+void ScatterRootPixels(Array<double> &full, const Array<double> &src, bool pixels_innermost,
+    int num_pix_full, int resolution, int split_resolution, int u0, int v0)
+{
+  if (not src.allocated)
+    return;
+  long int num_pix_block = static_cast<long int>(split_resolution) * split_resolution;
+  long int inner = pixels_innermost ? 1 : src.n1;
+  long int outer = pixels_innermost ? src.n_tot / num_pix_block : 1;
+  if (not full.allocated)
+  {
+    if (pixels_innermost)
+      full.Allocate(src.n5, src.n4, src.n3, src.n2, num_pix_full);
+    else
+      full.Allocate(num_pix_full, src.n1);
+    full.SetNaN();
+  }
+  for (long int o = 0; o < outer; o++)
+    for (long int m = 0; m < num_pix_block; m++)
+    {
+      long int j = v0 + m / split_resolution;
+      long int i = u0 + m % split_resolution;
+      long int m_full = j * resolution + i;
+      for (long int c = 0; c < inner; c++)
+        full.data[(o * num_pix_full + m_full) * inner + c] =
+            src.data[(o * num_pix_block + m) * inner + c];
+    }
+  return;
+}
+
+}  // namespace
+
+//--------------------------------------------------------------------------------------------------
+
+// Function for appending one block array's pixels to a buffer
+// Inputs:
+//   src: block array
+//   pixels_innermost_: flag indicating pixel is innermost (true) or outermost (false) dimension
+// Outputs: (none)
+template<typename type> void PixelBuffer<type>::Append(const Array<type> &src,
+    bool pixels_innermost_)
+{
+  if (not src.allocated)
+    return;
+  pixels_innermost = pixels_innermost_;
+  if (pixels_innermost)
+  {
+    long int num_new = src.n1;
+    long int outer = src.n_tot / num_new;
+    n5 = src.n5;
+    n4 = src.n4;
+    n3 = src.n3;
+    n2 = src.n2;
+    data.reserve(data.size() + static_cast<std::size_t>(src.n_tot));
+    for (long int p = 0; p < num_new; p++)
+      for (long int o = 0; o < outer; o++)
+        data.push_back(src.data[o * num_new + p]);
+    num_pix += num_new;
+  }
+  else
+  {
+    n1 = src.n1;
+    data.insert(data.end(), src.data, src.data + src.n_tot);
+    num_pix += src.n2;
+  }
+  return;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Function for building whole-level array from buffer
+// Inputs: (none)
+// Outputs:
+//   dest: deallocated, then (if buffer is nonempty) allocated and filled in output layout
+template<typename type> void PixelBuffer<type>::Assemble(Array<type> &dest) const
+{
+  dest.Deallocate();
+  if (num_pix == 0)
+    return;
+  int num_pix_int = static_cast<int>(num_pix);
+  if (pixels_innermost)
+  {
+    dest.Allocate(n5, n4, n3, n2, num_pix_int);
+    long int outer = dest.n_tot / num_pix;
+    for (long int p = 0; p < num_pix; p++)
+      for (long int o = 0; o < outer; o++)
+        dest.data[o * num_pix + p] = data[static_cast<std::size_t>(p * outer + o)];
+  }
+  else
+  {
+    dest.Allocate(num_pix_int, n1);
+    for (long int n = 0; n < dest.n_tot; n++)
+      dest.data[n] = data[static_cast<std::size_t>(n)];
+  }
+  return;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Function for emptying buffer
+template<typename type> void PixelBuffer<type>::Clear()
+{
+  std::vector<type>().swap(data);
+  num_pix = 0;
+  return;
+}
 
 //--------------------------------------------------------------------------------------------------
 
@@ -152,6 +279,30 @@ OutputWriter::OutputWriter(const InputReader *p_input_reader_,
 
   // Allocate space for adaptive data
   adaptive_num_levels_array.Allocate(1);
+
+  // Allocate space for assembling split blocks
+  split_on = p_geodesic_integrator->split_on;
+  camera_num_pix_full = p_geodesic_integrator->camera_num_pix_full;
+  if (split_on)
+  {
+    acc_block_counts.Allocate(adaptive_max_level + 1);
+    acc_block_counts.Zero();
+    acc_camera_loc = new Array<int>[adaptive_max_level+1];
+    acc_camera_pos = new Array<double>[adaptive_max_level+1];
+    acc_camera_dir = new Array<double>[adaptive_max_level+1];
+    acc_image = new Array<double>[adaptive_max_level+1];
+    acc_image_low = new Array<double>[adaptive_max_level+1];
+    acc_image_high = new Array<double>[adaptive_max_level+1];
+    acc_render = new Array<double>[adaptive_max_level+1];
+    std::size_t num_levels = static_cast<std::size_t>(adaptive_max_level + 1);
+    buf_camera_loc.resize(num_levels);
+    buf_camera_pos.resize(num_levels);
+    buf_camera_dir.resize(num_levels);
+    buf_image.resize(num_levels);
+    buf_image_low.resize(num_levels);
+    buf_image_high.resize(num_levels);
+    buf_render.resize(num_levels);
+  }
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -176,6 +327,17 @@ OutputWriter::~OutputWriter()
     delete[] image_high;
   }
   delete[] render;
+  if (split_on)
+  {
+    ResetSplitAccumulation();
+    delete[] acc_camera_loc;
+    delete[] acc_camera_pos;
+    delete[] acc_camera_dir;
+    delete[] acc_image;
+    delete[] acc_image_low;
+    delete[] acc_image_high;
+    delete[] acc_render;
+  }
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -188,27 +350,68 @@ OutputWriter::~OutputWriter()
 //   Opens and closes stream for reading.
 void OutputWriter::Write(int snapshot)
 {
+  // Select data source: integrators directly, or whole-image arrays assembled from split blocks
+  const Array<int> *src_camera_loc = p_geodesic_integrator->camera_loc;
+  const Array<double> *src_camera_pos = p_geodesic_integrator->camera_pos;
+  const Array<double> *src_camera_dir = p_geodesic_integrator->camera_dir;
+  const Array<double> *src_image = p_radiation_integrator->image;
+  const Array<double> *src_image_low = p_radiation_integrator->image_low;
+  const Array<double> *src_image_high = p_radiation_integrator->image_high;
+  const Array<double> *src_render = p_radiation_integrator->render;
+  if (split_on)
+  {
+    for (int level = 1; level <= acc_num_levels; level++)
+    {
+      std::size_t l = static_cast<std::size_t>(level);
+      buf_camera_loc[l].Assemble(acc_camera_loc[level]);
+      buf_camera_pos[l].Assemble(acc_camera_pos[level]);
+      buf_camera_dir[l].Assemble(acc_camera_dir[level]);
+      buf_image[l].Assemble(acc_image[level]);
+      buf_image_low[l].Assemble(acc_image_low[level]);
+      buf_image_high[l].Assemble(acc_image_high[level]);
+      buf_render[l].Assemble(acc_render[level]);
+    }
+    src_camera_loc = acc_camera_loc;
+    src_camera_pos = acc_camera_pos;
+    src_camera_dir = acc_camera_dir;
+    src_image = acc_image;
+    src_image_low = acc_image_low;
+    src_image_high = acc_image_high;
+    src_render = acc_render;
+  }
+
   // Copy adaptive data
-  adaptive_num_levels_array(0) = p_radiation_integrator->adaptive_num_levels;
+  adaptive_num_levels_array(0) =
+      split_on ? acc_num_levels : p_radiation_integrator->adaptive_num_levels;
   if (adaptive_max_level > 0)
   {
     block_counts_array.Allocate(adaptive_num_levels_array(0) + 1);
-    block_counts_array(0) = p_radiation_integrator->block_counts[0];
-    for (int level = 1; level <= adaptive_num_levels_array(0); level++)
-      block_counts_array(level) = p_radiation_integrator->block_counts[level];
+    if (split_on)
+    {
+      int linear_root_blocks = camera_resolution / adaptive_block_size;
+      block_counts_array(0) = linear_root_blocks * linear_root_blocks;
+      for (int level = 1; level <= adaptive_num_levels_array(0); level++)
+        block_counts_array(level) = acc_block_counts(level);
+    }
+    else
+    {
+      block_counts_array(0) = p_radiation_integrator->block_counts[0];
+      for (int level = 1; level <= adaptive_num_levels_array(0); level++)
+        block_counts_array(level) = p_radiation_integrator->block_counts[level];
+    }
   }
 
   // Make shallow copies of camera data, reshaping the arrays
   for (int level = 1; level <= adaptive_num_levels_array(0); level++)
-    camera_loc[level] = p_geodesic_integrator->camera_loc[level];
+    camera_loc[level] = src_camera_loc[level];
   if (output_format == OutputFormat::npz and output_camera and camera_type == Camera::plane)
   {
-    camera_pos[0] = p_geodesic_integrator->camera_pos[0];
+    camera_pos[0] = src_camera_pos[0];
     camera_pos[0].n3 = camera_resolution;
     camera_pos[0].n2 = camera_resolution;
     for (int level = 1; level <= adaptive_num_levels_array(0); level++)
     {
-      camera_pos[level] = p_geodesic_integrator->camera_pos[level];
+      camera_pos[level] = src_camera_pos[level];
       camera_pos[level].n4 = block_counts_array(level);
       camera_pos[level].n3 = adaptive_block_size;
       camera_pos[level].n2 = adaptive_block_size;
@@ -216,12 +419,12 @@ void OutputWriter::Write(int snapshot)
   }
   if (output_format == OutputFormat::npz and output_camera and camera_type == Camera::pinhole)
   {
-    camera_dir[0] = p_geodesic_integrator->camera_dir[0];
+    camera_dir[0] = src_camera_dir[0];
     camera_dir[0].n3 = camera_resolution;
     camera_dir[0].n2 = camera_resolution;
     for (int level = 1; level <= adaptive_num_levels_array(0); level++)
     {
-      camera_dir[level] = p_geodesic_integrator->camera_dir[level];
+      camera_dir[level] = src_camera_dir[level];
       camera_dir[level].n4 = block_counts_array(level);
       camera_dir[level].n3 = adaptive_block_size;
       camera_dir[level].n2 = adaptive_block_size;
@@ -232,39 +435,39 @@ void OutputWriter::Write(int snapshot)
   if (image_light or image_time or image_length or image_lambda or image_emission or image_tau or image_mcscat
       or image_mcscat_ave or image_lambda_ave or image_emission_ave or image_tau_int or image_photosphere_int or image_crossings)
   {
-    image[0] = p_radiation_integrator->image[0];
+    image[0] = src_image[0];
     image[0].n3 = image[0].n2;
     image[0].n2 = camera_resolution;
     image[0].n1 = camera_resolution;
     for (int level = 1; level <= adaptive_num_levels_array(0); level++)
     {
-      image[level] = p_radiation_integrator->image[level];
+      image[level] = src_image[level];
       image[level].n4 = image[level].n2;
       image[level].n3 = block_counts_array(level);
       image[level].n2 = adaptive_block_size;
       image[level].n1 = adaptive_block_size;
     }
     if(opac_table){
-      image_low[0] = p_radiation_integrator->image_low[0];
+      image_low[0] = src_image_low[0];
       image_low[0].n3 = image_low[0].n2;
       image_low[0].n2 = camera_resolution;
       image_low[0].n1 = camera_resolution;
       for (int level = 1; level <= adaptive_num_levels_array(0); level++)
       {
-        image_low[level] = p_radiation_integrator->image_low[level];
+        image_low[level] = src_image_low[level];
         image_low[level].n4 = image_low[level].n2;
         image_low[level].n3 = block_counts_array(level);
         image_low[level].n2 = adaptive_block_size;
         image_low[level].n1 = adaptive_block_size;
       }
 
-      image_high[0] = p_radiation_integrator->image_high[0];
+      image_high[0] = src_image_high[0];
       image_high[0].n3 = image_high[0].n2;
       image_high[0].n2 = camera_resolution;
       image_high[0].n1 = camera_resolution;
       for (int level = 1; level <= adaptive_num_levels_array(0); level++)
       {
-        image_high[level] = p_radiation_integrator->image_high[level];
+        image_high[level] = src_image_high[level];
         image_high[level].n4 = image_high[level].n2;
         image_high[level].n3 = block_counts_array(level);
         image_high[level].n2 = adaptive_block_size;
@@ -276,14 +479,14 @@ void OutputWriter::Write(int snapshot)
   // Make shallow copies of render data, reshaping the arrays
   if (render_num_images > 0)
   {
-    render[0] = p_radiation_integrator->render[0];
+    render[0] = src_render[0];
     render[0].n4 = render[0].n3;
     render[0].n3 = render[0].n2;
     render[0].n2 = camera_resolution;
     render[0].n1 = camera_resolution;
     for (int level = 1; level <= adaptive_num_levels_array(0); level++)
     {
-      render[level] = p_radiation_integrator->render[level];
+      render[level] = src_render[level];
       render[level].n5 = render[level].n3;
       render[level].n4 = render[level].n2;
       render[level].n3 = block_counts_array(level);
@@ -299,8 +502,11 @@ void OutputWriter::Write(int snapshot)
     int file_number = snapshot + (slow_light_on ? slow_offset : simulation_start);
     output_file_formatted = FormatFilename(file_number);
   }
+  std::string output_file_open = output_file_formatted;
+  if (split_on)
+    output_file_open += ".tmp";
   p_output_stream =
-      new std::ofstream(output_file_formatted, std::ios_base::out | std::ios_base::binary);
+      new std::ofstream(output_file_open, std::ios_base::out | std::ios_base::binary);
   if (not p_output_stream->is_open())
     throw BlacklightException("Could not open output file.");
 
@@ -315,8 +521,23 @@ void OutputWriter::Write(int snapshot)
   // Close output file
   delete p_output_stream;
 
+  // Replace previous (partial) output in one step, so readers never see a half-written file
+  if (split_on and std::rename(output_file_open.c_str(), output_file_formatted.c_str()) != 0)
+    throw BlacklightException("Could not move temporary output file into place.");
+
   // Free memory
   block_counts_array.Deallocate();
+  if (split_on)
+    for (int level = 1; level <= adaptive_max_level; level++)
+    {
+      acc_camera_loc[level].Deallocate();
+      acc_camera_pos[level].Deallocate();
+      acc_camera_dir[level].Deallocate();
+      acc_image[level].Deallocate();
+      acc_image_low[level].Deallocate();
+      acc_image_high[level].Deallocate();
+      acc_render[level].Deallocate();
+    }
   return;
 }
 
@@ -360,4 +581,98 @@ std::string OutputWriter::FormatFilename(int file_number)
   output_filename << output_file.substr(output_pos_close + 1);
   std::string output_file_formatted = output_filename.str();
   return output_file_formatted;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Function for discarding assembled split-block data
+// Inputs: (none)
+// Outputs: (none)
+// Notes:
+//   Called before the first split block of each snapshot.
+void OutputWriter::ResetSplitAccumulation()
+{
+  for (int level = 0; level <= adaptive_max_level; level++)
+  {
+    acc_camera_loc[level].Deallocate();
+    acc_camera_pos[level].Deallocate();
+    acc_camera_dir[level].Deallocate();
+    acc_image[level].Deallocate();
+    acc_image_low[level].Deallocate();
+    acc_image_high[level].Deallocate();
+    acc_render[level].Deallocate();
+    std::size_t l = static_cast<std::size_t>(level);
+    buf_camera_loc[l].Clear();
+    buf_camera_pos[l].Clear();
+    buf_camera_dir[l].Clear();
+    buf_image[l].Clear();
+    buf_image_low[l].Clear();
+    buf_image_high[l].Clear();
+    buf_render[l].Clear();
+  }
+  acc_block_counts.Zero();
+  acc_num_levels = 0;
+  return;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Function for adding most recently integrated split block to whole-image arrays
+// Inputs: (none)
+// Outputs: (none)
+// Notes:
+//   Assumes RadiationIntegrator::Integrate() has completed all adaptive levels for this block.
+//   Root-level data are copied into place in whole-image arrays, which are NaN wherever no block
+//       has been computed yet.
+//   Refined-level data are appended to buffers (assembled at write time), keeping camera_loc in
+//       whole-image block coordinates, so the final output has the same layout as an unsplit run
+//       (though blocks within a level may be in a different order).
+void OutputWriter::AccumulateSplitBlock()
+{
+  // Extract block location
+  const int res = camera_resolution;
+  const int split_res = p_geodesic_integrator->split_resolution;
+  const int u0 = p_geodesic_integrator->split_pix_u0;
+  const int v0 = p_geodesic_integrator->split_pix_v0;
+  const int num_full = camera_num_pix_full;
+
+  // Copy root-level data into place
+  ScatterRootPixels(acc_image[0], p_radiation_integrator->image[0], true, num_full, res,
+      split_res, u0, v0);
+  ScatterRootPixels(acc_image_low[0], p_radiation_integrator->image_low[0], true, num_full, res,
+      split_res, u0, v0);
+  ScatterRootPixels(acc_image_high[0], p_radiation_integrator->image_high[0], true, num_full, res,
+      split_res, u0, v0);
+  ScatterRootPixels(acc_render[0], p_radiation_integrator->render[0], true, num_full, res,
+      split_res, u0, v0);
+  if (output_format == OutputFormat::npz and output_camera)
+  {
+    ScatterRootPixels(acc_camera_pos[0], p_geodesic_integrator->camera_pos[0], false, num_full,
+        res, split_res, u0, v0);
+    ScatterRootPixels(acc_camera_dir[0], p_geodesic_integrator->camera_dir[0], false, num_full,
+        res, split_res, u0, v0);
+  }
+
+  // Append refined-level data
+  int num_levels = p_radiation_integrator->adaptive_num_levels;
+  for (int level = 1; level <= num_levels; level++)
+  {
+    if (p_radiation_integrator->block_counts[level] <= 0)
+      continue;
+    std::size_t l = static_cast<std::size_t>(level);
+    acc_block_counts(level) += p_radiation_integrator->block_counts[level];
+    buf_camera_loc[l].Append(p_geodesic_integrator->camera_loc[level], false);
+    buf_image[l].Append(p_radiation_integrator->image[level], true);
+    buf_image_low[l].Append(p_radiation_integrator->image_low[level], true);
+    buf_image_high[l].Append(p_radiation_integrator->image_high[level], true);
+    buf_render[l].Append(p_radiation_integrator->render[level], true);
+    if (output_format == OutputFormat::npz and output_camera)
+    {
+      buf_camera_pos[l].Append(p_geodesic_integrator->camera_pos[level], false);
+      buf_camera_dir[l].Append(p_geodesic_integrator->camera_dir[level], false);
+    }
+    if (level > acc_num_levels)
+      acc_num_levels = level;
+  }
+  return;
 }
