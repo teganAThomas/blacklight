@@ -164,7 +164,7 @@ void MCReader::ReadHDF5DoubleArray(const char *name, Array<float> &float_array)
 {
   // Locate header
   unsigned long int header_address =
-      ReadHDF5DatasetHeaderAddress(name, root_btree_address, root_data_segment_address);
+      ReadHDF5DatasetHeaderAddress(name);
 
   // Read header
   unsigned char *datatype_raw, *dataspace_raw, *data_raw;
