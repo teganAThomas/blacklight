@@ -46,10 +46,6 @@ file_type = hdf5
 variable = prim
 
 
-<output3>
-file_type = hdf5
-variable = mcscat
-
 <coord>
 m = 1.0 #because our pgen assumes m is 1 in code units
 a = 0.0
@@ -104,9 +100,6 @@ general_pusher = true
 boosts    = true
 stepsize  = 0.1
 varystep = true
-nf_scat = 40
-emin_scat = 10.
-emax_scat = 100000.
 
 # dens is chosen so the free-free optical depth across the shell is ~100 at the Planck
 # peak (243 eV for T = 1e6 K), which is thick enough that the emergent flux is sigma T^4

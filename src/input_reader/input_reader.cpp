@@ -413,8 +413,18 @@ void InputReader::AssignInputVal(std::string key,std::string val){
     // Store adaptive parameters
     else if (key == "adaptive_max_level")
       adaptive_max_level = std::stoi(val);
-    else if (key == "adaptive_block_size")
-      adaptive_block_size = std::stoi(val);
+
+    // Store block parameters (split blocks, which are also root-level adaptive blocks)
+    else if (key == "block_size")
+      block_size = std::stoi(val);
+    else if (key == "adaptive_block_size" or key == "split_block_size")
+    {
+      std::ostringstream message;
+      message << "Input key " << key << " has been replaced by block_size.";
+      throw BlacklightException(message.str().c_str());
+    }
+    else if (key == "split_output_interval")
+      split_output_interval = std::stoi(val);
     else if (key == "adaptive_frequency_num")
       adaptive_frequency_num = std::stoi(val);
     else if (key == "adaptive_val_cut")
@@ -545,6 +555,8 @@ void InputReader::AssignInputVal(std::string key,std::string val){
 
 void InputReader::SetDefaults(){
   mc_error = false;
+  block_size = 0;
+  split_output_interval = 0;  // automatic
   
 }
 

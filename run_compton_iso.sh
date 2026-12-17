@@ -38,20 +38,20 @@ INPUTS=(
 # plot_spectra.py as --temperature/--radius. Indices line up with INPUTS
 # above - i.e. TEMPERATURES[0]/RADII[0] go with INPUTS[0], and so on.
 TEMPERATURES=(
-    1e7
+    9e8
 )
 RADII=(
-    8859750.2283
+    10339444.5
 )
 
 # Redshift for each case, passed through to plot_spectra.py as
 # --redshift_re. Indices line up with INPUTS above.
 REDSHIFT=(
-    6.0
+    7.0
 )
 
 YMIN=(
-    1e36
+    1e30
 )
 
 YMAX=(
@@ -116,7 +116,7 @@ for i in "${!INPUTS[@]}"; do
         PLOT_RESULTS["$input"]="SKIPPED"
         continue
     fi
-
+    
     echo "=============================================="
     echo "Running: $BLACKLIGHT_BIN $input_path"
     echo "Log:     $log_file"
@@ -135,7 +135,7 @@ for i in "${!INPUTS[@]}"; do
         echo
         continue
     fi
-
+    
     # Determine the .npz image path from this input file's own output_file line.
     image_path="$(extract_input_value "$input_path" "output_file")"
     if [[ -z "$image_path" ]]; then

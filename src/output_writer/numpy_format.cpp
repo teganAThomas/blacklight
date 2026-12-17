@@ -447,8 +447,8 @@ void OutputWriter::WriteNpz()
     // Write adaptive intensity image data and metadata to buffers
     if (image_light or image_lambda_ave or image_emission_ave or image_tau_int or image_photosphere_int)
       image_deep_copy.Allocate(image_num_frequencies, block_counts_array(level),
-          adaptive_block_size, adaptive_block_size);
-    num_pix = block_counts_array(level) * adaptive_block_size * adaptive_block_size;
+          block_size, block_size);
+    num_pix = block_counts_array(level) * block_size * block_size;
     if (image_light)
     {
       num_written = std::snprintf(name_buffer, max_name_length, "adaptive_I_nu_%d", level);

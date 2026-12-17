@@ -31,17 +31,14 @@ PLOT_SCRIPT="./scripts/plot_spectra.py"
 FALLBACK_OUTPUT_DIR="./tests"
 
 INPUTS=(
-    "example_isoth.input"
     "example_isoth_gr.input"
-    "example_mc_thom_isoth_gr.input"
-    "example_mc_comp_isoth_gr.input"
 )
 
 # Blackbody temperature (K) and radius (cm) for each case, passed through to
 # plot_spectra.py as --temperature/--radius. Indices line up with INPUTS
 # above - i.e. TEMPERATURES[0]/RADII[0] go with INPUTS[0], and so on.
 TEMPERATURES=(
-    1e6
+    1e7
 )
 RADII=(
     8859750.2283
@@ -54,11 +51,11 @@ REDSHIFT=(
 )
 
 YMIN=(
-    1e30
+    1e31
 )
 
 YMAX=(
-    1e40
+    1e38
 )
 
 mkdir -p "$LOG_DIR" "$FALLBACK_OUTPUT_DIR"

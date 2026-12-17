@@ -8,6 +8,7 @@
 #include <cstdint>  // uint8_t, uint32_t
 #include <fstream>  // ofstream
 #include <string>   // string
+#include <vector>   // vector
 
 // Blacklight headers
 #include "../blacklight.hpp"                                 // enums
@@ -15,6 +16,24 @@
 #include "../input_reader/input_reader.hpp"                  // InputReader
 #include "../radiation_integrator/radiation_integrator.hpp"  // RadiationIntegrator
 #include "../utils/array.hpp"                                // Array
+
+//--------------------------------------------------------------------------------------------------
+
+// Growable buffer for refined-level data from split blocks
+// Notes:
+//   Stores values pixel-major (all values for pixel 0, then pixel 1, ...), so appending a block is
+//       an amortized O(size of block) operation; Assemble() rearranges into the layout the output
+//       functions expect.
+template<typename type> struct PixelBuffer
+{
+  std::vector<type> data;
+  int n5 = 1, n4 = 1, n3 = 1, n2 = 1, n1 = 1;  // shape of appended arrays, besides pixel dimension
+  bool pixels_innermost = true;                // pixel is last (true) or first (false) dimension
+  long int num_pix = 0;
+  void Append(const Array<type> &src, bool pixels_innermost_);
+  void Assemble(Array<type> &dest) const;
+  void Clear();
+};
 
 //--------------------------------------------------------------------------------------------------
 
@@ -92,7 +111,7 @@ struct OutputWriter
 
   // Input data - adaptive parameters
   int adaptive_max_level;
-  int adaptive_block_size;
+  int block_size;
 
   // File data
   std::ofstream *p_output_stream;
@@ -120,12 +139,32 @@ struct OutputWriter
   Array<int> adaptive_num_levels_array;
   Array<int> block_counts_array;
 
+  // Split data: whole-image arrays assembled from blocks processed one at a time
+  // Root level is copied straight into acc_* arrays; refined levels are appended to buf_* buffers,
+  //     which are assembled into acc_* arrays only while writing.
+  bool split_on;
+  int camera_num_pix_full;
+  int acc_num_levels = 0;
+  Array<int> acc_block_counts;
+  std::vector<PixelBuffer<int>> buf_camera_loc;
+  std::vector<PixelBuffer<double>> buf_camera_pos, buf_camera_dir, buf_image, buf_image_low,
+      buf_image_high, buf_render;
+  Array<int> *acc_camera_loc = nullptr;
+  Array<double> *acc_camera_pos = nullptr;
+  Array<double> *acc_camera_dir = nullptr;
+  Array<double> *acc_image = nullptr;
+  Array<double> *acc_image_low = nullptr;
+  Array<double> *acc_image_high = nullptr;
+  Array<double> *acc_render = nullptr;
+
   // Name data
   const char *cell_names[CellValues::num_cell_values] =
       {"rho", "n_e", "p_gas", "Theta_e", "B", "sigma", "beta_inverse"};
 
-  // External function
+  // External functions
   void Write(int snapshot);
+  void ResetSplitAccumulation();
+  void AccumulateSplitBlock();
 
   // Internal functions - output_writer.cpp
   std::string FormatFilename(int file_number);
