@@ -135,7 +135,7 @@ struct RadiationIntegrator
 
   // Input data - adaptive parameters
   int adaptive_max_level;
-  int adaptive_block_size;
+  int block_size;
   int adaptive_frequency_num;
   double adaptive_val_cut;
   double adaptive_val_frac;

@@ -246,7 +246,7 @@ OutputWriter::OutputWriter(const InputReader *p_input_reader_,
   {
     if (output_format != OutputFormat::npz)
       throw BlacklightException("Only npz outputs support adaptive ray tracing.");
-    adaptive_block_size = p_input_reader->adaptive_block_size.value();
+    block_size = p_input_reader->block_size.value();
   }
 
   // Copy metadata arrays
@@ -388,7 +388,7 @@ void OutputWriter::Write(int snapshot)
     block_counts_array.Allocate(adaptive_num_levels_array(0) + 1);
     if (split_on)
     {
-      int linear_root_blocks = camera_resolution / adaptive_block_size;
+      int linear_root_blocks = camera_resolution / block_size;
       block_counts_array(0) = linear_root_blocks * linear_root_blocks;
       for (int level = 1; level <= adaptive_num_levels_array(0); level++)
         block_counts_array(level) = acc_block_counts(level);
@@ -413,8 +413,8 @@ void OutputWriter::Write(int snapshot)
     {
       camera_pos[level] = src_camera_pos[level];
       camera_pos[level].n4 = block_counts_array(level);
-      camera_pos[level].n3 = adaptive_block_size;
-      camera_pos[level].n2 = adaptive_block_size;
+      camera_pos[level].n3 = block_size;
+      camera_pos[level].n2 = block_size;
     }
   }
   if (output_format == OutputFormat::npz and output_camera and camera_type == Camera::pinhole)
@@ -426,8 +426,8 @@ void OutputWriter::Write(int snapshot)
     {
       camera_dir[level] = src_camera_dir[level];
       camera_dir[level].n4 = block_counts_array(level);
-      camera_dir[level].n3 = adaptive_block_size;
-      camera_dir[level].n2 = adaptive_block_size;
+      camera_dir[level].n3 = block_size;
+      camera_dir[level].n2 = block_size;
     }
   }
 
@@ -444,8 +444,8 @@ void OutputWriter::Write(int snapshot)
       image[level] = src_image[level];
       image[level].n4 = image[level].n2;
       image[level].n3 = block_counts_array(level);
-      image[level].n2 = adaptive_block_size;
-      image[level].n1 = adaptive_block_size;
+      image[level].n2 = block_size;
+      image[level].n1 = block_size;
     }
     if(opac_table){
       image_low[0] = src_image_low[0];
@@ -457,8 +457,8 @@ void OutputWriter::Write(int snapshot)
         image_low[level] = src_image_low[level];
         image_low[level].n4 = image_low[level].n2;
         image_low[level].n3 = block_counts_array(level);
-        image_low[level].n2 = adaptive_block_size;
-        image_low[level].n1 = adaptive_block_size;
+        image_low[level].n2 = block_size;
+        image_low[level].n1 = block_size;
       }
 
       image_high[0] = src_image_high[0];
@@ -470,8 +470,8 @@ void OutputWriter::Write(int snapshot)
         image_high[level] = src_image_high[level];
         image_high[level].n4 = image_high[level].n2;
         image_high[level].n3 = block_counts_array(level);
-        image_high[level].n2 = adaptive_block_size;
-        image_high[level].n1 = adaptive_block_size;
+        image_high[level].n2 = block_size;
+        image_high[level].n1 = block_size;
       }
     }
   }
@@ -490,8 +490,8 @@ void OutputWriter::Write(int snapshot)
       render[level].n5 = render[level].n3;
       render[level].n4 = render[level].n2;
       render[level].n3 = block_counts_array(level);
-      render[level].n2 = adaptive_block_size;
-      render[level].n1 = adaptive_block_size;
+      render[level].n2 = block_size;
+      render[level].n1 = block_size;
     }
   }
 

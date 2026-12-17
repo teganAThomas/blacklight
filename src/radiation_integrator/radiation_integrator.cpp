@@ -273,11 +273,11 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
   {
     if (not image_light)
       throw BlacklightException("Adaptive ray tracing requires image_light.");
-    adaptive_block_size = p_geodesic_integrator->adaptive_block_size;
-    if (adaptive_block_size <= 0)
-      throw BlacklightException("Must have positive adaptive_block_size.");
-    if (camera_resolution % adaptive_block_size != 0)
-      throw BlacklightException("Must have adaptive_block_size divide camera_resolution.");
+    block_size = p_geodesic_integrator->block_size;
+    if (block_size <= 0)
+      throw BlacklightException("Must have positive block_size.");
+    if (camera_resolution % block_size != 0)
+      throw BlacklightException("Must have block_size divide camera_resolution.");
     if (image_num_frequencies > 1)
     {
       adaptive_frequency_num = p_input_reader->adaptive_frequency_num.value() - 1;
@@ -422,7 +422,7 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
   split_on = p_geodesic_integrator->split_on;
   if (split_on and model_type == ModelType::simulation
       and (checkpoint_sample_save or checkpoint_sample_load))
-    throw BlacklightException("Cannot use sample checkpoints with split_block_size.");
+    throw BlacklightException("Cannot use sample checkpoints with block_size.");
 
   // Make shallow copies of camera arrays
   camera_loc = p_geodesic_integrator->camera_loc;
@@ -668,8 +668,8 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
   // Allocate space for calculating adaptive refinement
   if (adaptive_max_level > 0)
   {
-    linear_root_blocks = camera_resolution / adaptive_block_size;
-    block_num_pix = adaptive_block_size * adaptive_block_size;
+    linear_root_blocks = camera_resolution / block_size;
+    block_num_pix = block_size * block_size;
     block_counts = new int[adaptive_max_level+1];
     block_counts[0] = 1;  // each split block is a single root-level adaptive block
     refinement_flags = new Array<bool>[adaptive_max_level+1];
@@ -677,9 +677,9 @@ RadiationIntegrator::RadiationIntegrator(const InputReader *p_input_reader,
     image_blocks = new Array<double>[num_threads];
     for (int thread = 0; thread < num_threads; thread++)
       if (model_type == ModelType::simulation and image_polarization)
-        image_blocks[thread].Allocate(4, adaptive_block_size, adaptive_block_size);
+        image_blocks[thread].Allocate(4, block_size, block_size);
       else
-        image_blocks[thread].Allocate(adaptive_block_size, adaptive_block_size);
+        image_blocks[thread].Allocate(block_size, block_size);
   }
 }
 

@@ -71,10 +71,9 @@ struct GeodesicIntegrator
 
   // Input data - adaptive parameters
   int adaptive_max_level;
-  int adaptive_block_size;
 
-  // Input data - split (memory-limited) parameters
-  int split_block_size;
+  // Input data - block parameters (split blocks, which are also root-level adaptive blocks)
+  int block_size;
 
   // Geometry data
   double bh_m;

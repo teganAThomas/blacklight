@@ -110,6 +110,7 @@ int main(int argc, char *argv[])
     p_geodesic_integrator = new GeodesicIntegrator(p_input_reader);
     split_on = p_geodesic_integrator->split_on;
     split_num_blocks = p_geodesic_integrator->split_num_blocks;
+    //WANT TO GET RID OF SPLIT OUTPUT INTERVAL POTENTIALLY. NOT SURE HOW MUCH DATA IT SAVES
     split_output_interval = p_input_reader->split_output_interval.value();
     if (split_output_interval < 0)
       throw BlacklightException("Must have nonnegative split_output_interval.");
@@ -376,12 +377,14 @@ int main(int argc, char *argv[])
           p_radiation_integrator->FreePixelData();
           p_geodesic_integrator->FreePixelData();
           bool last_block = block == split_num_blocks - 1;
-          if (last_block or (block + 1) % split_output_interval == 0)
+          //if (last_block or (block + 1) % split_output_interval == 0)
+          //{
+          if ((block + 1) % split_output_interval == 0)
           {
-            if (not last_block)
+            //if (not last_block)
               p_output_writer->Write(n);
-            std::cout << "Completed block " << block + 1 << " of " << split_num_blocks << ".\n"
-                << std::flush;
+            //std::cout << "Completed block " << block + 1 << " of " << split_num_blocks << ".\n"
+              //  << std::flush;
           }
         }
         catch (const BlacklightException &exception)

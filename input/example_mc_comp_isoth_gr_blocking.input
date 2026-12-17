@@ -31,7 +31,7 @@ simulation_block_interp = false            # flag indicating interpolation shoul
 simulation_hd_only = true
 simulation_mc_temp = true
 simulation_athenak_vars = false
-split_block_size = 8
+block_size = 8
 
 #opacity table parameters
 opacity_table = false

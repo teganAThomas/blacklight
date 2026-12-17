@@ -75,8 +75,8 @@ bool RadiationIntegrator::CheckAdaptiveRefinement()
           s_full_start + (model_type == ModelType::simulation and image_polarization ? 4 : 1);
       int m_start = block * block_num_pix;
       for (int s = 0, s_full = s_full_start; s_full < s_full_end; s++, s_full++)
-        for (int j = 0, m = m_start; j < adaptive_block_size; j++)
-          for (int i = 0; i < adaptive_block_size; i++, m++)
+        for (int j = 0, m = m_start; j < block_size; j++)
+          for (int i = 0; i < block_size; i++, m++)
             image_blocks[thread](s,j,i) = image[adaptive_level](s_full,m);
       refinement_flags[adaptive_level](block) = EvaluateBlock(thread);
     }
@@ -126,8 +126,8 @@ bool RadiationIntegrator::EvaluateBlock(int thread)
   {
     int num_examined = 0;
     int num_exceeded = 0;
-    for (int i = 0; i < adaptive_block_size; i++)
-      for (int j = 0; j < adaptive_block_size; j++)
+    for (int i = 0; i < block_size; i++)
+      for (int j = 0; j < block_size; j++)
       {
         double q = std::abs(intensity(i,j));
         if (std::isfinite(q))
@@ -147,20 +147,20 @@ bool RadiationIntegrator::EvaluateBlock(int thread)
   {
     int num_examined = 0;
     int num_exceeded = 0;
-    for (int i = 0; i < adaptive_block_size; i++)
-      for (int j = 0; j < adaptive_block_size; j++)
+    for (int i = 0; i < block_size; i++)
+      for (int j = 0; j < block_size; j++)
       {
         double q_x;
         if (j == 0)
           q_x = intensity(i,j+1) - intensity(i,j);
-        else if (j == adaptive_block_size - 1)
+        else if (j == block_size - 1)
           q_x = intensity(i,j) - intensity(i,j-1);
         else
           q_x = 0.5 * (intensity(i,j+1) - intensity(i,j-1));
         double q_y;
         if (i == 0)
           q_y = intensity(i+1,j) - intensity(i,j);
-        else if (i == adaptive_block_size - 1)
+        else if (i == block_size - 1)
           q_y = intensity(i,j) - intensity(i-1,j);
         else
           q_y = 0.5 * (intensity(i+1,j) - intensity(i-1,j));
@@ -182,13 +182,13 @@ bool RadiationIntegrator::EvaluateBlock(int thread)
   {
     int num_examined = 0;
     int num_exceeded = 0;
-    for (int i = 0; i < adaptive_block_size; i++)
-      for (int j = 0; j < adaptive_block_size; j++)
+    for (int i = 0; i < block_size; i++)
+      for (int j = 0; j < block_size; j++)
       {
         double q_x;
         if (j == 0)
           q_x = 2.0 * (intensity(i,j+1) - intensity(i,j)) / (intensity(i,j) + intensity(i,j+1));
-        else if (j == adaptive_block_size - 1)
+        else if (j == block_size - 1)
           q_x = 2.0 * (intensity(i,j) - intensity(i,j-1)) / (intensity(i,j-1) + intensity(i,j));
         else
           q_x = 2.0 * (intensity(i,j+1) - intensity(i,j-1))
@@ -196,7 +196,7 @@ bool RadiationIntegrator::EvaluateBlock(int thread)
         double q_y;
         if (i == 0)
           q_y = 2.0 * (intensity(i+1,j) - intensity(i,j)) / (intensity(i,j) + intensity(i+1,j));
-        else if (i == adaptive_block_size - 1)
+        else if (i == block_size - 1)
           q_y = 2.0 * (intensity(i,j) - intensity(i-1,j)) / (intensity(i-1,j) + intensity(i,j));
         else
           q_y = 2.0 * (intensity(i+1,j) - intensity(i-1,j))
@@ -219,8 +219,8 @@ bool RadiationIntegrator::EvaluateBlock(int thread)
   {
     int num_examined = 0;
     int num_exceeded = 0;
-    for (int i = 1; i < adaptive_block_size - 1; i++)
-      for (int j = 1; j < adaptive_block_size - 1; j++)
+    for (int i = 1; i < block_size - 1; i++)
+      for (int j = 1; j < block_size - 1; j++)
       {
         double q_x = intensity(i,j-1) - 2.0 * intensity(i,j) + intensity(i,j+1);
         double q_y = intensity(i-1,j) - 2.0 * intensity(i,j) + intensity(i+1,j);
@@ -242,8 +242,8 @@ bool RadiationIntegrator::EvaluateBlock(int thread)
   {
     int num_examined = 0;
     int num_exceeded = 0;
-    for (int i = 1; i < adaptive_block_size - 1; i++)
-      for (int j = 1; j < adaptive_block_size - 1; j++)
+    for (int i = 1; i < block_size - 1; i++)
+      for (int j = 1; j < block_size - 1; j++)
       {
         double q_x = 4.0 * (intensity(i,j-1) - 2.0 * intensity(i,j) + intensity(i,j+1))
             / (intensity(i,j-1) + 2.0 * intensity(i,j) + intensity(i,j+1));

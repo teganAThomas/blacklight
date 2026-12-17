@@ -111,7 +111,7 @@ struct OutputWriter
 
   // Input data - adaptive parameters
   int adaptive_max_level;
-  int adaptive_block_size;
+  int block_size;
 
   // File data
   std::ofstream *p_output_stream;

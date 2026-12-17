@@ -172,10 +172,9 @@ struct InputReader
 
   // Data - adaptive parameters
   std::optional<int> adaptive_max_level;
-  std::optional<int> adaptive_block_size;
 
-  // Data - split (memory-limited) parameters
-  std::optional<int> split_block_size;
+  // Data - block parameters (split blocks, which are also root-level adaptive blocks)
+  std::optional<int> block_size;
   std::optional<int> split_output_interval;
   std::optional<int> adaptive_frequency_num;
   std::optional<double> adaptive_val_cut;

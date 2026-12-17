@@ -468,8 +468,8 @@ void GeodesicIntegrator::AugmentCamera()
           camera_pos_block.Slice(2, block * block_num_pix, (block + 1) * block_num_pix - 1);
           camera_dir_block.Slice(2, block * block_num_pix, (block + 1) * block_num_pix - 1);
           momentum_factors_block.Slice(1, block * block_num_pix, (block + 1) * block_num_pix - 1);
-          int m_offset = block_v * adaptive_block_size;
-          int l_offset = block_u * adaptive_block_size;
+          int m_offset = block_v * block_size;
+          int l_offset = block_u * block_size;
 
           // Initialize position and direction for plane-parallel camera
           if (camera_type == Camera::plane)
@@ -477,8 +477,8 @@ void GeodesicIntegrator::AugmentCamera()
             #pragma omp parallel for schedule(static)
             for (int m = 0; m < block_num_pix; m++)
             {
-              int m2 = m / adaptive_block_size;
-              int m1 = m % adaptive_block_size;
+              int m2 = m / block_size;
+              int m1 = m % block_size;
               double u_ind =
                   (m1 + l_offset - effective_resolution / 2.0 + 0.5) / effective_resolution;
               double v_ind =
@@ -494,8 +494,8 @@ void GeodesicIntegrator::AugmentCamera()
             #pragma omp parallel for schedule(static)
             for (int m = 0; m < block_num_pix; m++)
             {
-              int m2 = m / adaptive_block_size;
-              int m1 = m % adaptive_block_size;
+              int m2 = m / block_size;
+              int m1 = m % block_size;
               double u_ind =
                   (m1 + l_offset - effective_resolution / 2.0 + 0.5) / effective_resolution;
               double v_ind =
