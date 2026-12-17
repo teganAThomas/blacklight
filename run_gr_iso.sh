@@ -38,7 +38,7 @@ INPUTS=(
 # plot_spectra.py as --temperature/--radius. Indices line up with INPUTS
 # above - i.e. TEMPERATURES[0]/RADII[0] go with INPUTS[0], and so on.
 TEMPERATURES=(
-    1e6
+    1e7
 )
 RADII=(
     8859750.2283
