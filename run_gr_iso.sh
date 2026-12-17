@@ -51,11 +51,11 @@ REDSHIFT=(
 )
 
 YMIN=(
-    1e30
+    1e31
 )
 
 YMAX=(
-    1e40
+    1e38
 )
 
 mkdir -p "$LOG_DIR" "$FALLBACK_OUTPUT_DIR"

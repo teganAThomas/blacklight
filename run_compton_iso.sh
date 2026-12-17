@@ -116,7 +116,7 @@ for i in "${!INPUTS[@]}"; do
         PLOT_RESULTS["$input"]="SKIPPED"
         continue
     fi
-    '''
+    
     echo "=============================================="
     echo "Running: $BLACKLIGHT_BIN $input_path"
     echo "Log:     $log_file"
@@ -135,7 +135,7 @@ for i in "${!INPUTS[@]}"; do
         echo
         continue
     fi
-    '''
+    
     # Determine the .npz image path from this input file's own output_file line.
     image_path="$(extract_input_value "$input_path" "output_file")"
     if [[ -z "$image_path" ]]; then
