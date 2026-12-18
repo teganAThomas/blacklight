@@ -75,7 +75,7 @@ slow_light_on = false  # flag indicating slow light should be used
 
 # Adaptive parameters
 adaptive_max_level      = 1     # maximum number of adaptive levels beyond root
-adaptive_block_size     = 8     # linear size of adaptively refined blocks of pixels
+block_size              = 8     # linear size of pixel blocks (root-level adaptive blocks)
 adaptive_frequency_num  = 1     # index (1-indexed) of frequency to use for evaluating refinement
 adaptive_val_cut        = 0.0   # absolute value minimum for signaling refinement
 adaptive_val_frac       = -1.0  # minimum fraction of cells exceeding cut for triggering refinement

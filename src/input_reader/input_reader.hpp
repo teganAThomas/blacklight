@@ -66,6 +66,7 @@ struct InputReader
   //Data - opacity table parameters
   std::optional<bool> opacity_table;
   std::optional<std::string> opacity_file;
+  std::optional<std::string> opacity_nfree_file;
 
   //Data - MC file parameters
   std::optional<bool> mc_input;
@@ -171,7 +172,10 @@ struct InputReader
 
   // Data - adaptive parameters
   std::optional<int> adaptive_max_level;
-  std::optional<int> adaptive_block_size;
+
+  // Data - block parameters (split blocks, which are also root-level adaptive blocks)
+  std::optional<int> block_size;
+  std::optional<int> split_output_interval;
   std::optional<int> adaptive_frequency_num;
   std::optional<double> adaptive_val_cut;
   std::optional<double> adaptive_val_frac;

@@ -28,7 +28,7 @@ void SimulationReader::ReadHDF5StringArray(const char *name, bool allocate,
 {
   // Locate header
   unsigned long int header_address =
-      ReadHDF5DatasetHeaderAddress(name, root_btree_address, root_data_segment_address);
+      ReadHDF5DatasetHeaderAddress(name);
 
   // Read header
   unsigned char *datatype_raw, *dataspace_raw, *data_raw;
@@ -56,7 +56,7 @@ void SimulationReader::ReadHDF5IntArray(const char *name, Array<int> &int_array)
 {
   // Locate header
   unsigned long int header_address =
-      ReadHDF5DatasetHeaderAddress(name, root_btree_address, root_data_segment_address);
+      ReadHDF5DatasetHeaderAddress(name);
 
   // Read header
   unsigned char *datatype_raw, *dataspace_raw, *data_raw;
@@ -83,7 +83,7 @@ void SimulationReader::ReadHDF5FloatArray(const char *name, Array<float> &float_
 {
   // Locate header
   unsigned long int header_address =
-      ReadHDF5DatasetHeaderAddress(name, root_btree_address, root_data_segment_address);
+      ReadHDF5DatasetHeaderAddress(name);
 
   // Read header
   unsigned char *datatype_raw, *dataspace_raw, *data_raw;
@@ -110,7 +110,7 @@ void SimulationReader::ReadHDF5FloatArray(const char *name, Array<double> &doubl
 {
   // Locate header
   unsigned long int header_address =
-      ReadHDF5DatasetHeaderAddress(name, root_btree_address, root_data_segment_address);
+      ReadHDF5DatasetHeaderAddress(name);
 
   // Read header
   unsigned char *datatype_raw, *dataspace_raw, *data_raw;
@@ -137,7 +137,7 @@ void SimulationReader::ReadHDF5DoubleArray(const char *name, Array<double> &doub
 {
   // Locate header
   unsigned long int header_address =
-      ReadHDF5DatasetHeaderAddress(name, root_btree_address, root_data_segment_address);
+      ReadHDF5DatasetHeaderAddress(name);
 
   // Read header
   unsigned char *datatype_raw, *dataspace_raw, *data_raw;
@@ -163,7 +163,7 @@ void SimulationReader::ReadHDF5DoubleArray(const char *name, Array<float> &float
 {
   // Locate header
   unsigned long int header_address =
-      ReadHDF5DatasetHeaderAddress(name, root_btree_address, root_data_segment_address);
+      ReadHDF5DatasetHeaderAddress(name);
 
   // Read header
   unsigned char *datatype_raw, *dataspace_raw, *data_raw;
@@ -189,7 +189,7 @@ void SimulationReader::ReadHDF5DoubleArray(const char *name, Array<float> &float
 //   *p_string_array: array allocated and set
 //   *p_array_length: number of allocated members
 // Notes:
-//   Must have datatype version 1.
+//   Must have datatype version 1, 2, or 3 (same layout for these classes).
 //   Must be a 1D array.
 void SimulationReader::SetHDF5StringArray(const unsigned char *datatype_raw,
     const unsigned char *dataspace_raw, const unsigned char *data_raw, bool allocate,
@@ -198,7 +198,7 @@ void SimulationReader::SetHDF5StringArray(const unsigned char *datatype_raw,
   // Check datatype version and class
   int offset = 0;
   unsigned char version_class = datatype_raw[offset++];
-  if (version_class >> 4 != 1)
+  if (version_class >> 4 < 1 or version_class >> 4 > 3)
     throw BlacklightException("Unexpected HDF5 datatype version.");
   if ((version_class & 0b00001111) != 3)
     throw BlacklightException("Unexpected HDF5 datatype class.");
@@ -240,13 +240,16 @@ void SimulationReader::SetHDF5StringArray(const unsigned char *datatype_raw,
   // Allocate and initialize array
   if (allocate)
     *p_string_array = new std::string[*p_array_length];
-  char *buffer = new char[size];
   for (int n = 0; n < *p_array_length; n++)
   {
-    std::memcpy(buffer, data_raw + size * static_cast<unsigned int>(n), size);
-    (*p_string_array)[n] = buffer;
+    // Strings fill fixed-width slots and need not be null-terminated
+    const char *element =
+        reinterpret_cast<const char *>(data_raw) + size * static_cast<unsigned int>(n);
+    unsigned int length = 0;
+    while (length < size and element[length] != '\0')
+      length++;
+    (*p_string_array)[n].assign(element, length);
   }
-  delete[] buffer;
 
   // Free dimensions
   delete[] dims;
@@ -263,7 +266,7 @@ void SimulationReader::SetHDF5StringArray(const unsigned char *datatype_raw,
 // Outputs:
 //   int_array: array allocated (if not already allocated) and set
 // Notes:
-//   Must have datatype version 1.
+//   Must have datatype version 1, 2, or 3 (same layout for these classes).
 //   Must be 4 or 8 bytes.
 //   8-byte integers will be truncated to 4 bytes.
 //   Must have trivial padding.
@@ -275,7 +278,7 @@ void SimulationReader::SetHDF5IntArray(const unsigned char *datatype_raw,
   // Check datatype version and class
   int offset = 0;
   unsigned char version_class = datatype_raw[offset++];
-  if (version_class >> 4 != 1)
+  if (version_class >> 4 < 1 or version_class >> 4 > 3)
     throw BlacklightException("Unexpected HDF5 datatype version.");
   if ((version_class & 0b00001111) != 0)
     throw BlacklightException("Unexpected HDF5 datatype class.");
@@ -378,7 +381,7 @@ void SimulationReader::SetHDF5IntArray(const unsigned char *datatype_raw,
 // Outputs:
 //   float_array: array allocated (if not already allocated) and set
 // Notes:
-//   Must have datatype version 1.
+//   Must have datatype version 1, 2, or 3 (same layout for these classes).
 //   Must be standard 4-byte floats.
 //   Must be run on little-endian machine.
 void SimulationReader::SetHDF5FloatArray(const unsigned char *datatype_raw,
@@ -387,7 +390,7 @@ void SimulationReader::SetHDF5FloatArray(const unsigned char *datatype_raw,
   // Check datatype version and class
   int offset = 0;
   unsigned char version_class = datatype_raw[offset++];
-  if (version_class >> 4 != 1)
+  if (version_class >> 4 < 1 or version_class >> 4 > 3)
     throw BlacklightException("Unexpected HDF5 datatype version.");
   if ((version_class & 0b00001111) != 1)
     throw BlacklightException("Unexpected HDF5 datatype class.");
@@ -508,7 +511,7 @@ void SimulationReader::SetHDF5FloatArray(const unsigned char *datatype_raw,
 // Outputs:
 //   double_array: array allocated (if not already allocated) and set
 // Notes:
-//   Must have datatype version 1.
+//   Must have datatype version 1, 2, or 3 (same layout for these classes).
 //   Must be standard 4-byte floats.
 //   Must be run on little-endian machine.
 void SimulationReader::SetHDF5FloatArray(const unsigned char *datatype_raw,
@@ -517,7 +520,7 @@ void SimulationReader::SetHDF5FloatArray(const unsigned char *datatype_raw,
   // Check datatype version and class
   int offset = 0;
   unsigned char version_class = datatype_raw[offset++];
-  if (version_class >> 4 != 1)
+  if (version_class >> 4 < 1 or version_class >> 4 > 3)
     throw BlacklightException("Unexpected HDF5 datatype version.");
   if ((version_class & 0b00001111) != 1)
     throw BlacklightException("Unexpected HDF5 datatype class.");
@@ -616,7 +619,7 @@ void SimulationReader::SetHDF5FloatArray(const unsigned char *datatype_raw,
 // Outputs:
 //   double_array: array allocated (if not already allocated) and set
 // Notes:
-//   Must have datatype version 1.
+//   Must have datatype version 1, 2, or 3 (same layout for these classes).
 //   Must be standard 8-byte doubles.
 //   Must be run on little-endian machine.
 void SimulationReader::SetHDF5DoubleArray(const unsigned char *datatype_raw,
@@ -625,7 +628,7 @@ void SimulationReader::SetHDF5DoubleArray(const unsigned char *datatype_raw,
   // Check datatype version and class
   int offset = 0;
   unsigned char version_class = datatype_raw[offset++];
-  if (version_class >> 4 != 1)
+  if (version_class >> 4 < 1 or version_class >> 4 > 3)
     throw BlacklightException("Unexpected HDF5 datatype version.");
   if ((version_class & 0b00001111) != 1)
     throw BlacklightException("Unexpected HDF5 datatype class.");
@@ -731,7 +734,7 @@ void SimulationReader::SetHDF5DoubleArray(const unsigned char *datatype_raw,
 // Outputs:
 //   double_array: array allocated (if not already allocated) and set
 // Notes:
-//   Must have datatype version 1.
+//   Must have datatype version 1, 2, or 3 (same layout for these classes).
 //   Must be standard 8-byte doubles.
 //   Must be run on little-endian machine.
 void SimulationReader::SetHDF5DoubleArray(const unsigned char *datatype_raw,
@@ -740,7 +743,7 @@ void SimulationReader::SetHDF5DoubleArray(const unsigned char *datatype_raw,
  // Check datatype version and class
   int offset = 0;
   unsigned char version_class = datatype_raw[offset++];
-  if (version_class >> 4 != 1)
+  if (version_class >> 4 < 1 or version_class >> 4 > 3)
     throw BlacklightException("Unexpected HDF5 datatype version.");
   if ((version_class & 0b00001111) != 1)
     throw BlacklightException("Unexpected HDF5 datatype class.");

@@ -54,7 +54,7 @@ void RadiationIntegrator::IntegratePolarizedRadiation()
   int num_pix = camera_num_pix;
   if (adaptive_level > 0)
     num_pix = block_counts[adaptive_level] * block_num_pix;
-  if (first_time or adaptive_level > 0)
+  if (pixel_alloc_needed or adaptive_level > 0)
     image[adaptive_level].Allocate(image_num_quantities, num_pix);
   image[adaptive_level].Zero();
 

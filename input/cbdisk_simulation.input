@@ -4,7 +4,7 @@ num_threads = 12           # number of threads to use in parallel
 
 # Output parameters
 output_format = npz                            # format of output file (npz, npy, raw)
-output_file   = output/cbdisk/ff_tabular/r3200_w1000_inc5_ff.npz  # file to be (over)written with output data
+output_file   = output/cbdisk/ff_tabular/cbd_twoband_test.npz  # file to be (over)written with output data
 output_camera = false                          # flag for saving camera details
 
 # Checkpoint parameters
@@ -16,7 +16,7 @@ checkpoint_sample_file   = data/sample.dat
 
 # Simulation parameters
 simulation_format       = athena           # format of GRMHD data
-simulation_file         = /PellaShared/zym9vn/outputs/cbd_ff/input.cbdisk.out1.01637.athdf # file containing data dump
+simulation_file         = /PellaShared/zym9vn/updated_outputs/input.cbdisk.out1.01637.athdf # file containing data dump
 simulation_multiple     = false            # flag for processing multiple files
 simulation_coord        = spm              # simulation coordinates (sks, cks), if i set it to cks then everything is just NaNs
 simulation_a            = 0.0              # dimensionless black hole spin
@@ -28,12 +28,13 @@ simulation_r_rg         = 1.0              # flag indicating r_g/simulation r_un
 simulation_interp       = true             # flag indicating interpolation should be used
 simulation_block_interp = true            # flag indicating interpolation should cross blocks  
 simulation_hd_only = false
-simulation_mc_temp = true
+simulation_mc_temp = false
 simulation_athenak_vars = false
 
 #opacity table parameters
-opacity_table = false
-opacity_file = data/out_opacity_table_nfreq64.txt
+opacity_table = true
+opacity_file = /PellaShared/zym9vn/updated_outputs/tops_rossabs.txt
+opacity_nfree_file =  /PellaShared/zym9vn/updated_outputs/tops_rossabs_nfree.txt
 
 mc_input = false
 mc_file = data/isoth.out2.00000.athdf
@@ -84,11 +85,11 @@ image_lambda          = false     # flag for producing image of affine path leng
 image_emission        = true     # flag for producing image of emission coefficients
 image_tau             = true    # flag for producing image of optical depths
 image_lambda_ave      = false     # flag for producing lambda-averaged images4
-image_mcscat          = true
-image_mcscat_ave      = true
+image_mcscat          = false
+image_mcscat_ave      = false
 image_emission_ave    = false     # flag for producing emission-averaged images
-image_tau_int         = true     # flag for producing tau-integrated images
-image_photosphere_int = true
+image_tau_int         = false     # flag for producing tau-integrated images
+image_photosphere_int = false
 image_crossings       = false     # flag for counting plane crossings of geodesics
 image_free_free       = true  # flag for specifying whether to include free-free emission terms
 image_scattering      = false     # flag for specifying whether to include compton scattering
@@ -105,8 +106,8 @@ slow_light_on = false  # flag indicating slow light should be used
 adaptive_max_level = 0  # maximum number of adaptive levels beyond root
 
 # Plasma parameters
-plasma_mu         = 1.2477         # molecular weight of fluid in proton masses
-plasma_ne_ni      = 1.08257         # electrons per ion
+plasma_mu         = 0.5991         # molecular weight of fluid in proton masses
+plasma_ne_ni      = 1.0         # electrons per ion
 plasma_model      = one_temp  # thermal electron temperature model (ti_te_beta, code_kappa)
 plasma_use_p      = true        # flag indicating total p (rather than u) should match simulation
 plasma_rat_low    = 1.0         # ion-electron temperature ratio at zero plasma beta

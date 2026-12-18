@@ -149,7 +149,7 @@ void RadiationIntegrator::CalculateSimulationSampling(int snapshot)
     num_interp_fracs++;
   if (adaptive_level > 0)
     num_pix = block_counts[adaptive_level] * block_num_pix;
-  if (first_time or adaptive_level > 0)
+  if (pixel_alloc_needed or adaptive_level > 0)
   {
     if ((simulation_format == SimulationFormat::athena
         or simulation_format == SimulationFormat::athenak) and simulation_interp
@@ -239,7 +239,6 @@ void RadiationIntegrator::CalculateSimulationSampling(int snapshot)
       // Go along geodesic
       for (int n = 0; n < num_steps; n++)
       {
-        //TEGAN: identify where the sample_pos is coming from/being defined
         // Extract coordinates
         double x0 = sample_pos[adaptive_level](m,n,0) + snapshot_time;
         double x1 = sample_pos[adaptive_level](m,n,1);
@@ -666,15 +665,12 @@ void RadiationIntegrator::SampleSimulation()
   int num_pix = camera_num_pix;
   if (adaptive_level > 0)
     num_pix = block_counts[adaptive_level] * block_num_pix;
-  if (first_time or adaptive_level > 0)
+  if (pixel_alloc_needed or adaptive_level > 0)
   {
     sample_rho[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
     sample_pgas[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
     if (plasma_model == PlasmaModel::code_kappa)
       sample_kappa[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
-    sample_uu1[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
-    sample_uu2[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
-    sample_uu3[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
     //still allocate the array even in the case that we don't use magnetic fields, because it'll just get filled with fallback values
     sample_bb1[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
     sample_bb2[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
@@ -684,6 +680,14 @@ void RadiationIntegrator::SampleSimulation()
     if(mc_input && mc_error)
       sample_scattering_err[adaptive_level].Allocate(num_pix,geodesic_num_steps[adaptive_level],mc_num_freqs);
     
+  }
+  // Velocities may have been freed after the previous pass (see CalculateSimulationCoefficients()),
+  // so allocate them whenever needed rather than only on the first pass
+  if (not sample_uu1[adaptive_level].allocated)
+  {
+    sample_uu1[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
+    sample_uu2[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
+    sample_uu3[adaptive_level].Allocate(num_pix, geodesic_num_steps[adaptive_level]);
   }
   sample_rho[adaptive_level].Zero();
   sample_pgas[adaptive_level].Zero();
@@ -1157,7 +1161,7 @@ void RadiationIntegrator::SampleSimulation()
       }
     }
   }
-  std::printf("Number of Monte Carlo scattering values that were non-positive: %d \n",num_mc_zeros);
+  //std::printf("Number of Monte Carlo scattering values that were non-positive: %d \n",num_mc_zeros);
   // Free memory
   if (adaptive_level > 0)
   {

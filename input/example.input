@@ -120,7 +120,7 @@ slow_offset     = 0      # offset to use for numbering slow-light output files
 
 # Adaptive parameters
 adaptive_max_level      = 0     # maximum number of adaptive levels beyond root
-adaptive_block_size     = 8     # linear size of adaptively refined blocks of pixels
+block_size              = 0     # linear size of pixel blocks (0: no splitting; >0 required if adaptive)
 adaptive_frequency_num  = 1     # index (1-indexed) of frequency to use for evaluating refinement
 adaptive_val_cut        = 0.0   # absolute value minimum for signaling refinement
 adaptive_val_frac       = -1.0  # minimum fraction of cells exceeding cut for triggering refinement

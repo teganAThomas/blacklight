@@ -135,7 +135,7 @@ struct RadiationIntegrator
 
   // Input data - adaptive parameters
   int adaptive_max_level;
-  int adaptive_block_size;
+  int block_size;
   int adaptive_frequency_num;
   double adaptive_val_cut;
   double adaptive_val_frac;
@@ -206,6 +206,7 @@ struct RadiationIntegrator
 
   // Flag for tracking function calls
   bool first_time = true;
+  bool pixel_alloc_needed = true;  // per-pixel arrays must be (re)allocated at root level
 
   // Geometry data
   double bh_m;
@@ -223,6 +224,9 @@ struct RadiationIntegrator
   // Limiter data
   const double theta_e_zero = 0.01;
   const double delta_tau_max = 100.0;
+
+  // Split data
+  bool split_on = false;
 
   // Camera data
   double camera_x[4];
@@ -294,9 +298,19 @@ struct RadiationIntegrator
   Array<double> *rho_v = nullptr;
   Array<double> *cell_values = nullptr;
   Array<double> *scat_err = nullptr;
+  Array<double> *j_i_low = nullptr;
+  Array<double> *j_i_high = nullptr;
+  Array<double> *alpha_i_low = nullptr;
+  Array<double> *alpha_i_high = nullptr;
+
+  // Two-band opacity split: fixed high-band fraction, same in every two-band cell
+  // Integrator combines bands as I = opacity_w0 I_high + (1 - opacity_w0) I_low
+  static constexpr double opacity_w0 = 1e-3;
 
   // Image data
   Array<double> *image = nullptr;
+  Array<double> *image_low = nullptr;
+  Array<double> *image_high = nullptr;
   Array<double> image_frequencies;
   Array<double> *momentum_factors = nullptr;
   int image_num_quantities = 0;
@@ -346,8 +360,10 @@ struct RadiationIntegrator
   double kappa_rho_v_low_a, kappa_rho_v_low_b;
   double kappa_rho_v_high_a, kappa_rho_v_high_b;
 
-  // External function
+  // External functions
   bool Integrate(int snapshot, double *p_time_sample, double *p_time_image, double *p_time_render);
+  void SetSplitBlock(const GeodesicIntegrator *p_geodesic_integrator);
+  void FreePixelData();
 
   // Internal functions - sample_checkpoint.cpp
   void SaveSampling();

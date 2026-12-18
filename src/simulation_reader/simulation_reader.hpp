@@ -6,7 +6,10 @@
 // C++ headers
 #include <fstream>  // ifstream
 #include <iosfwd>   // streampos
+#include <cstddef>  // size_t
 #include <string>   // string
+#include <utility>  // pair
+#include <vector>   // vector
 
 // Blacklight headers
 #include "../blacklight.hpp"                 // enums
@@ -71,6 +74,29 @@ struct SimulationReader
   unsigned long int root_btree_address;
   unsigned long int root_name_heap_address;
   unsigned long int root_data_segment_address;
+  bool root_has_symbol_table = false;
+
+  // HDF5 parsing structures
+  static constexpr unsigned long int hdf5_undefined_address = 0xFFFFFFFFFFFFFFFFUL;
+  struct HDF5Message
+  {
+    unsigned int type = 0;
+    unsigned char flags = 0;
+    std::vector<unsigned char> data;
+  };
+  struct HDF5FractalHeap
+  {
+    std::size_t heap_id_length;
+    std::size_t io_filters_length;
+    unsigned long int huge_btree_address;
+    unsigned long int table_width;
+    unsigned long int start_block_size;
+    unsigned long int max_direct_block_size;
+    unsigned long int root_block_address;
+    unsigned long int current_num_rows;
+    std::size_t offset_size;
+    std::size_t length_size;
+  };
   int athenak_location_size;
   int athenak_variable_size;
   std::streampos athenak_data_offset;
@@ -151,13 +177,36 @@ struct SimulationReader
 
   // Internal functions - hdf5_format_structure.cpp
   void ReadHDF5Superblock();
+  void ReadHDF5SuperblockVers2();
   void ReadHDF5RootGroupSymbolTableEntry();
   unsigned long int ReadHDF5Heap(unsigned long int heap_address);
   void ReadHDF5RootObjectHeader();
+  void ReadHDF5Bytes(unsigned long int address, std::size_t num_bytes,
+      std::vector<unsigned char> &buffer);
+  void ReadHDF5ObjectHeaderMessages(unsigned long int address,
+      std::vector<HDF5Message> &messages);
+  static void ParseHDF5AttributeMessage(const std::vector<unsigned char> &message,
+      std::string &name, const unsigned char **p_datatype_raw,
+      const unsigned char **p_dataspace_raw, const unsigned char **p_data_raw);
+  void ReadHDF5AttributeMessages(const std::vector<HDF5Message> &header_messages,
+      std::vector<std::vector<unsigned char>> &attributes);
+  static bool ParseHDF5LinkMessage(const std::vector<unsigned char> &data, std::string &name,
+      unsigned long int *p_address);
+  void ReadHDF5Links(const std::vector<HDF5Message> &header_messages,
+      std::vector<std::pair<std::string, unsigned long int>> &links);
+  void ReadHDF5FractalHeapHeader(unsigned long int address, HDF5FractalHeap &heap);
+  unsigned long int LocateHDF5FractalHeapOffset(const HDF5FractalHeap &heap,
+      unsigned long int heap_offset);
+  void ReadHDF5FractalHeapObject(const HDF5FractalHeap &heap, const unsigned char *heap_id,
+      std::vector<unsigned char> &object);
+  void ReadHDF5V2BTreeRecords(unsigned long int address, int expected_type,
+      std::vector<std::vector<unsigned char>> &records);
   void ReadHDF5FloatAttribute(const char *attribute_name, float *p_val);
 
   // Internal functions - hdf5_format_metadata.cpp
-  unsigned long int ReadHDF5DatasetHeaderAddress(const char *name, unsigned long int btree_address,
+  unsigned long int ReadHDF5DatasetHeaderAddress(const char *name);
+  unsigned long int FindHDF5Link(unsigned long int group_address, const std::string &name);
+  unsigned long int SearchHDF5SymbolTable(const std::string &name, unsigned long int btree_address,
       unsigned long int data_segment_address);
   void ReadHDF5DataObjectHeader(unsigned long int data_object_header_address,
       unsigned char **p_datatype_raw, unsigned char **p_dataspace_raw, unsigned char **p_data_raw);

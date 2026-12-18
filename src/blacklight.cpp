@@ -1,6 +1,7 @@
 // Blacklight main file
 
 // C++ headers
+#include <algorithm> // max
 #include <iomanip>   // setprecision
 #include <iostream>  // cout
 #include <ios>       // ios_base
@@ -100,10 +101,30 @@ int main(int argc, char *argv[])
     return 1;
   }
 
-  // Define camera and integrate geodesics
+  // Define camera and integrate geodesics (only for first block of pixels if image is split)
+  bool split_on = false;
+  int split_num_blocks = 1;
+  int split_output_interval = 1;
   try
   {
     p_geodesic_integrator = new GeodesicIntegrator(p_input_reader);
+    split_on = p_geodesic_integrator->split_on;
+    split_num_blocks = p_geodesic_integrator->split_num_blocks;
+    //WANT TO GET RID OF SPLIT OUTPUT INTERVAL POTENTIALLY. NOT SURE HOW MUCH DATA IT SAVES
+    split_output_interval = p_input_reader->split_output_interval.value();
+    if (split_output_interval < 0)
+      throw BlacklightException("Must have nonnegative split_output_interval.");
+    if (split_output_interval == 0)  // automatic: about 10 partial outputs per image
+      split_output_interval = std::max(1, split_num_blocks / 10);
+    if (split_on)
+    {
+      std::cout << "Splitting image into " << split_num_blocks << " blocks of "
+          << p_geodesic_integrator->split_resolution << "x"
+          << p_geodesic_integrator->split_resolution << " pixels"
+          << (p_input_reader->adaptive_max_level.value() > 0 ? " (one per adaptive root block)" : "")
+          << ".\n" << std::flush;
+      p_geodesic_integrator->SetSplitBlock(0);
+    }
     time_geodesic += p_geodesic_integrator->Integrate();
   }
   catch (const BlacklightException &exception)
@@ -280,32 +301,23 @@ int main(int argc, char *argv[])
       return 1;
     }
 
-    // Iterate with adaptive refinement
-    bool adaptive_complete = false;
-    while (not adaptive_complete)
-    {
-      // Integrate radiation
-      try
-      {
-        adaptive_complete =
-            p_radiation_integrator->Integrate(n, &time_sample, &time_image, &time_render);
-      }
-      catch (const BlacklightException &exception)
-      {
-        std::cout << exception.what();
-        return 1;
-      }
-      catch (...)
-      {
-        std::cout << "Error: Could not integrate radiation.\n";
-        return 1;
-      }
+    // Prepare to assemble image from blocks
+    if (split_on)
+      p_output_writer->ResetSplitAccumulation();
 
-      // Sample additional geodesics
-      if (not adaptive_complete)
+    // Go through blocks of pixels (just one, covering whole image, if not splitting)
+    for (int block = 0; block < split_num_blocks; block++)
+    {
+      // Integrate geodesics for this block, reusing simulation data already in memory
+      if (split_on)
         try
         {
-          time_geodesic += p_geodesic_integrator->AddGeodesics(p_radiation_integrator);
+          if (n > 0 or block > 0)
+          {
+            p_geodesic_integrator->SetSplitBlock(block);
+            time_geodesic += p_geodesic_integrator->Integrate();
+          }
+          p_radiation_integrator->SetSplitBlock(p_geodesic_integrator);
         }
         catch (const BlacklightException &exception)
         {
@@ -317,8 +329,75 @@ int main(int argc, char *argv[])
           std::cout << "Error: Could not integrate geodesics.\n";
           return 1;
         }
+
+      // Iterate with adaptive refinement
+      bool adaptive_complete = false;
+      while (not adaptive_complete)
+      {
+        // Integrate radiation
+        try
+        {
+          adaptive_complete =
+              p_radiation_integrator->Integrate(n, &time_sample, &time_image, &time_render);
+        }
+        catch (const BlacklightException &exception)
+        {
+          std::cout << exception.what();
+          return 1;
+        }
+        catch (...)
+        {
+          std::cout << "Error: Could not integrate radiation.\n";
+          return 1;
+        }
+
+        // Sample additional geodesics
+        if (not adaptive_complete)
+          try
+          {
+            time_geodesic += p_geodesic_integrator->AddGeodesics(p_radiation_integrator);
+          }
+          catch (const BlacklightException &exception)
+          {
+            std::cout << exception.what();
+            return 1;
+          }
+          catch (...)
+          {
+            std::cout << "Error: Could not integrate geodesics.\n";
+            return 1;
+          }
+      }
+
+      // Add block to image, free its memory, and periodically write partial output
+      if (split_on)
+        try
+        {
+          p_output_writer->AccumulateSplitBlock();
+          p_radiation_integrator->FreePixelData();
+          p_geodesic_integrator->FreePixelData();
+          bool last_block = block == split_num_blocks - 1;
+          //if (last_block or (block + 1) % split_output_interval == 0)
+          //{
+          if ((block + 1) % split_output_interval == 0)
+          {
+            //if (not last_block)
+              p_output_writer->Write(n);
+            //std::cout << "Completed block " << block + 1 << " of " << split_num_blocks << ".\n"
+              //  << std::flush;
+          }
+        }
+        catch (const BlacklightException &exception)
+        {
+          std::cout << exception.what();
+          return 1;
+        }
+        catch (...)
+        {
+          std::cout << "Error: Could not assemble or write output.\n";
+          return 1;
+        }
     }
-    std::cout<<" finished integration fully. just need to write "<<std::endl;
 
     // Write output
     try
@@ -336,7 +415,6 @@ int main(int argc, char *argv[])
       return 1;
     }
   }
-  std::cout<<"finished writign"<<std::endl;
   
   // Free memory
   delete p_output_writer;
