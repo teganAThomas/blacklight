@@ -143,4 +143,3 @@ fallback_nan = false  # flag indicating any fallback should result in NaN for th
 fallback_rho = 0.0      # the fallback option lets you have values 
 fallback_pgas = 0.0 
 fallback_kappa = 0.0
-
