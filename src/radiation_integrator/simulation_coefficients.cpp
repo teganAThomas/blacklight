@@ -705,9 +705,11 @@ void RadiationIntegrator::CalculateSimulationCoefficients()
             //NOTE THAT IF THE VALUE NATURALLY OCCURS IN YOUR DOMAIN AND ISN'T 0 THIS COULD BE PROBLEMATIC
             if(rho_cgs!=fallback_rho){
               double x = Physics::h*nu_cgs/(Physics::m_e*Physics::c*Physics::c);
+              //TEGAN fix this up to see if we can just still set alpha_i and only have the one if
               if(!opacity_table){
                 if(compton){
-                  alpha_i[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs*(1.-2.0*x);
+                  //eqn 7.5 Rybicki & Lightman
+                  alpha_i[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs*0.75*((1+x)*(2*x*(1+x)/(1+2*x) - std::log(1+2*x))/(x*x*x) +std::log(1+2*x)/(2*x) - (1+3*x)/((1+2*x)*(1+2*x)));
                 }else{
                   alpha_i[adaptive_level](l,m,n) += Physics::sigma_t*n_e_cgs*nu_cgs;
                 }

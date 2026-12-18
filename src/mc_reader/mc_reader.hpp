@@ -133,7 +133,8 @@ struct MCReader
   // Internal functions - mc_reader.cpp
   double Read(int snapshot);
   void ReadFreqFile();
-  void Gradient(Array<float> &grad,Array<float> &f, Array<double> &x); 
+  void Gradient(Array<float> &grad,Array<float> &f, Array<double> &x);
+  void SecondOrderGrad(Array<float> &grad,Array<float> &f, Array<double> &x);
   void CalculateSourceTerm(Array<float> &source_term,Array<float> &scattering,Array<float> &scattering_prime,Array<float> &scattering_prime_prime,Array<float> &scattering_error);
 
   

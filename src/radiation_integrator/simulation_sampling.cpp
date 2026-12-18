@@ -701,7 +701,6 @@ void RadiationIntegrator::SampleSimulation()
   sample_scattering[adaptive_level].Zero();
   sample_scattering_err[adaptive_level].Zero();
 
-  int num_mc_zeros = 0;
 
   // Resample cell data onto geodesics in parallel
   #pragma omp parallel for schedule(static)
@@ -801,13 +800,6 @@ void RadiationIntegrator::SampleSimulation()
               sample_scattering[adaptive_level](m,n,l) = grid_scatter[t](l,b,k,j,i);
               if(mc_error)
                 sample_scattering_err[adaptive_level](m,n,l) = grid_scatter_err[t](l,b,k,j,i); 
-              if(sample_scattering[adaptive_level](m,n,l)<0.0){
-                //sample_scattering[adaptive_level](m,n,l) = 0.0;
-                //sample_scattering_err[adaptive_level](m,n,l) = 0.0;
-                num_mc_zeros++;
-               //std::printf("Monte Carlo scattering value is non-positive at pixel %d , step %d , frequency index %d , block %d , value %g \n",m,n,l,b,sample_scattering[adaptive_level](m,n,l));
-              }  
-              
             }
           }
         }
@@ -1161,7 +1153,7 @@ void RadiationIntegrator::SampleSimulation()
       }
     }
   }
-  //std::printf("Number of Monte Carlo scattering values that were non-positive: %d \n",num_mc_zeros);
+
   // Free memory
   if (adaptive_level > 0)
   {

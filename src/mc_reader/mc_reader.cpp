@@ -13,6 +13,7 @@
 #include <optional>   // optional
 #include <sstream>    // ostringstream
 #include <string>     // getline, stod, stoi, string
+#include <vector>     // vector
 // Library headers
 #include <omp.h>  // pragmas, omp_get_wtime
 
@@ -284,7 +285,7 @@ double MCReader::Read(int snapshot)
 
       if(compton){
         Gradient(shallow_first_deriv, shallow_scatter, ln_freq_grid);
-        Gradient(shallow_second_deriv, shallow_first_deriv, ln_freq_grid);
+        SecondOrderGrad(shallow_second_deriv, shallow_scatter, ln_freq_grid);
       }
 
       CalculateSourceTerm(shallow_source_terms, shallow_scatter, shallow_first_deriv, shallow_second_deriv,shallow_scatter_error);
@@ -398,6 +399,55 @@ void MCReader::Gradient(Array<float> &grad, Array<float> &f, Array<double> &x){
     }
   }
 }
+
+// Function for evaluating the second derivative of f over x with the compact 3-point central difference
+// Used specifically to calculate d^2 J / d(ln nu)^2 for the Compton source term
+// Notes:
+//   On a nonuniform grid, with hm = x(l)-x(l-1) and hp = x(l+1)-x(l),
+//     f'' ~ wm*f(l-1) + w0*f(l) + wp*f(l+1),
+//     wm = 2/(hm*(hm+hp)), w0 = -2/(hm*hp), wp = 2/(hp*(hm+hp)).
+//   This is second order on a uniform grid, where it reduces to (f(l+1)-2f(l)+f(l-1))/h^2.
+//   The endpoints reuse the stencil centered on the neighboring interior point (first order).
+//   If mc_error, f(l+nx) holds the standard deviation of f(l); the error of f'' is propagated exactly
+//   assuming independent errors in each frequency bin: sigma''^2 = sum_m w_m^2 sigma_m^2.
+void MCReader::SecondOrderGrad(Array<float> &grad, Array<float> &f, Array<double> &x){
+  int nx = x.n1;
+  if(nx < 3)
+    throw BlacklightException("SecondOrderGrad requires at least 3 frequency points.");
+
+  // Precompute stencil center and weights for each frequency index
+  std::vector<int> center(nx);
+  std::vector<double> wm(nx), w0(nx), wp(nx);
+  for(int l=0;l<nx;l++){
+    int c = std::min(std::max(l,1),nx-2);
+    double hm = x(c)-x(c-1);
+    double hp = x(c+1)-x(c);
+    center[l] = c;
+    wm[l] = 2.0/(hm*(hm+hp));
+    w0[l] = -2.0/(hm*hp);
+    wp[l] = 2.0/(hp*(hm+hp));
+  }
+
+  #pragma omp parallel for schedule(static) collapse(4)
+  for(int l=0;l<nx;l++){
+    for(int b=0;b<f.n4;b++){
+      for(int k=0;k<f.n3;k++){
+        for(int j=0;j<f.n2;j++){
+          for(int i=0;i<f.n1;i++){
+            int c = center[l];
+            grad(l,b,k,j,i) = wm[l]*f(c-1,b,k,j,i) + w0[l]*f(c,b,k,j,i) + wp[l]*f(c+1,b,k,j,i);
+            if(mc_error){
+              double sm = f(c-1+nx,b,k,j,i), s0 = f(c+nx,b,k,j,i), sp = f(c+1+nx,b,k,j,i);
+              grad(l+nx,b,k,j,i) = std::sqrt(wm[l]*wm[l]*sm*sm + w0[l]*w0[l]*s0*s0 + wp[l]*wp[l]*sp*sp);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+//--------------------------------------------------------------------------------------------------
 
 void MCReader::CalculateSourceTerm(Array<float> &source_term,Array<float> &scattering,Array<float> &scattering_prime,Array<float> &scattering_prime_prime,Array<float> &scattering_error){
   // Calculate the source term using the scattering and its derivatives
@@ -573,7 +623,7 @@ void MCReader::CalculateSourceTerm(Array<float> &source_term,Array<float> &scatt
               if(stimulated_compton){
                 source_term(l,b,k,j,i) += Physics::c*Physics::c*x*scattering(l,b,k,j,i)*(scattering_prime(l,b,k,j,i)-scattering(l,b,k,j,i))/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l));
                 if(mc_error){
-                  scattering_error(l,b,k,j,i) = std::pow(scattering(l+source_term.n5,b,k,j,i),2.)*std::pow(1-x+(Physics::c*Physics::c*x/(Physics::h*freq_grid(l)*freq_grid(l)))*scattering_prime(l,b,k,j,i) - (2.*Physics::c*Physics::c*x/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l)))*scattering(l,b,k,j,i),2.)+std::pow(scattering_prime(l+source_term.n5,b,k,j,i),2.)*std::pow(x-3*theta_e+scattering(l,b,k,j,i)*(Physics::c*Physics::c*x)/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l)),2.)+ std::pow(scattering_prime_prime(l+source_term.n5,b,k,j,i),2.)*theta_e*theta_e;
+                  scattering_error(l,b,k,j,i) = std::pow(scattering(l+source_term.n5,b,k,j,i),2.)*std::pow(1-x+(Physics::c*Physics::c*x/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l)))*scattering_prime(l,b,k,j,i) - (2.*Physics::c*Physics::c*x/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l)))*scattering(l,b,k,j,i),2.)+std::pow(scattering_prime(l+source_term.n5,b,k,j,i),2.)*std::pow(x-3*theta_e+scattering(l,b,k,j,i)*(Physics::c*Physics::c*x)/(Physics::h*freq_grid(l)*freq_grid(l)*freq_grid(l)),2.)+ std::pow(scattering_prime_prime(l+source_term.n5,b,k,j,i),2.)*theta_e*theta_e;
                 }else{
                   scattering_error(l,b,k,j,i) = 0.0;
                 }
